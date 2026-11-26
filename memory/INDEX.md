@@ -31,6 +31,10 @@
 - 2026-11-26 [gotcha] Image local: push localhost:5001/<ten>:<tag>, manifest dung registry.localhost:5001/<ten>:<tag> (mirror trong registries.yaml cua k3s).
 - 2026-11-26 [gotcha] Windows: k3d mac dinh ghi kubeconfig tro host.docker.internal (IP LAN) va timeout; dat kubeAPI.hostIP 127.0.0.1 trong k3d/cluster.yaml.
 
+## kyverno
+
+- 2026-11-26 [gotcha] Kyverno 1.20 khong con thuc thi kyverno.io/v1 ClusterPolicy (status Unsupported): dung policies.kyverno.io/v1 ValidatingPolicy/ImageValidatingPolicy (CEL).
+
 ## monitoring
 
 - 2026-11-26 [note] Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false).

@@ -1,24 +1,26 @@
 # Chi cho phep image tu nguon da biet. Image ngoai danh sach (ke ca registry local
-# dung de thu) khong qua duoc verify chu ky, nen phai chan han o day.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# dung de thu) khong qua verify chu ky, nen phai chan han o day.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: restrict-registries
 spec:
-  background: true
-  rules:
-    - name: shop-allowed-images
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [shop]
-      validate:
-        failureAction: Enforce
-        message: "Image phai la ghcr.io/nguyenxduc/electric-ecommerce-* hoac pgvector/pgvector:*."
-        pattern:
-          spec:
-            =(initContainers):
-              - image: "ghcr.io/nguyenxduc/electric-ecommerce-* | pgvector/pgvector:*"
-            containers:
-              - image: "ghcr.io/nguyenxduc/electric-ecommerce-* | pgvector/pgvector:*"
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+  variables:
+    - name: allContainers
+      expression: "object.spec.containers + object.spec.?initContainers.orValue([])"
+  validations:
+    - expression: >-
+        variables.allContainers.all(c,
+          c.image.startsWith('ghcr.io/nguyenxduc/electric-ecommerce-') ||
+          c.image.startsWith('pgvector/pgvector:'))
+      message: "Image phai la ghcr.io/nguyenxduc/electric-ecommerce-* hoac pgvector/pgvector:*."

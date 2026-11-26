@@ -1,39 +1,27 @@
 # Bo sung cho Pod Security "restricted" (PSA khong xet tag hay resources).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: pod-hygiene
 spec:
-  background: true
-  rules:
-    - name: no-latest-tag
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [shop]
-      validate:
-        failureAction: Enforce
-        message: "Image phai co tag cu the, khong dung :latest hoac bo trong tag."
-        pattern:
-          spec:
-            containers:
-              - image: "*:* & !*:latest"
-    - name: require-requests-limits
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [shop]
-      validate:
-        failureAction: Enforce
-        message: "Container phai khai bao requests cpu/memory va limits memory."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  requests:
-                    cpu: "?*"
-                    memory: "?*"
-                  limits:
-                    memory: "?*"
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          c.image.matches('^[^@]+:[^/@:]+(@sha256:[a-f0-9]{64})?$') &&
+          !c.image.split('@')[0].endsWith(':latest'))
+      message: "Image phai co tag cu the, khong dung :latest hoac bo trong tag."
+    - expression: >-
+        object.spec.containers.all(c,
+          has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          has(c.resources.limits) && 'memory' in c.resources.limits)
+      message: "Container phai khai bao requests cpu/memory va limits memory."

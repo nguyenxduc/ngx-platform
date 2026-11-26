@@ -1,32 +1,42 @@
 # Lop thu hai sau promote.yml: du ai do sua tay manifest hay kubectl set image,
-# pod trong namespace shop chi chay duoc image app DA KY boi workflow DevSecOps tren main.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# pod trong namespace shop chi chay duoc image app DA KY boi workflow DevSecOps
+# tren main (cosign keyless, chung chi Fulcio + log Rekor).
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-shop-images
-  annotations:
-    policies.kyverno.io/title: Verify chu ky cosign cho image cua shop
 spec:
-  background: false
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: signed-by-devsecops-main
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [shop]
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/nguyenxduc/electric-ecommerce-*"
-          failureAction: Enforce
-          required: true
-          verifyDigest: true
-          mutateDigest: true
-          attestors:
-            - entries:
-                - keyless:
-                    subject: "https://github.com/nguyenxduc/electric-ecommerce/.github/workflows/devsecops.yml@refs/heads/main"
-                    issuer: "https://token.actions.githubusercontent.com"
-                    rekor:
-                      url: https://rekor.sigstore.dev
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+  matchImageReferences:
+    - glob: "ghcr.io/nguyenxduc/electric-ecommerce-*"
+  validationConfigurations:
+    required: true
+    verifyDigest: true
+  attestors:
+    - name: devsecops
+      cosign:
+        keyless:
+          identities:
+            - subject: "https://github.com/nguyenxduc/electric-ecommerce/.github/workflows/devsecops.yml@refs/heads/main"
+              issuer: "https://token.actions.githubusercontent.com"
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers
+        .filter(i, i.startsWith('ghcr.io/nguyenxduc/electric-ecommerce-'))
+        .map(i, verifyImageSignatures(i, [attestors.devsecops]))
+        .all(n, n > 0)
+      message: "Image app phai duoc ky boi devsecops.yml tren main (cosign keyless)."
