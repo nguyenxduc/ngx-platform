@@ -71,6 +71,17 @@ if ! kubectl -n shop get secret shop-secrets >/dev/null 2>&1; then
   kubectl -n shop create secret generic shop-secrets --from-env-file="$ENV_FILE"
 fi
 
+echo "==> admin Grafana (mat khau ngau nhien, khong nam trong Git)"
+kubectl get ns monitoring >/dev/null 2>&1 || kubectl create ns monitoring
+GRAFANA_ENV="$KEY_DIR/grafana-admin.env"
+if [ ! -f "$GRAFANA_ENV" ]; then
+  mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
+  ( umask 077; printf 'admin-user=admin\nadmin-password=%s\n' "$(openssl rand -hex 16)" > "$GRAFANA_ENV" )
+fi
+if ! kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1; then
+  kubectl -n monitoring create secret generic grafana-admin --from-env-file="$GRAFANA_ENV"
+fi
+
 echo "==> Application goc"
 kubectl apply -f "$ROOT/bootstrap/root.yaml"
 
@@ -78,7 +89,8 @@ cat <<MSG
 
 Xong. ArgoCD sync tu GitHub ($REPO, nhanh main).
   Shop:   http://shop.localhost:8080
-  ArgoCD: http://argocd.localhost:8080  (user admin)
+  ArgoCD:  http://argocd.localhost:8080  (user admin)
+  Grafana: http://grafana.localhost:8080 (user admin, mat khau trong $GRAFANA_ENV)
   Mat khau ArgoCD: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 Image local: docker push localhost:5001/<ten>:<tag>, pod keo registry.localhost:5001/<ten>:<tag>.
 MSG

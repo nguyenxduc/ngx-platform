@@ -9,7 +9,8 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | Harness agent: hook chặn lệnh ghi, memory, prompt contract, 2 subagent | ✅ |
 | k3d + ArgoCD (app-of-apps, tự quản lý) + deploy shop | ✅ |
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
-| Kyverno, observability | ⏳ |
+| Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
+| Log tập trung (Loki) | ⏳ |
 | RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR | ⏳ |
 | Live bus, site showcase | ⏳ |
 
@@ -58,6 +59,24 @@ flowchart LR
 - Action pin theo commit SHA, công cụ chạy từ image pin version.
 - Lần promote đầu đổi image từ registry local sang GHCR. Package GHCR phải public (hoặc thêm imagePullSecret) để cluster kéo được.
 
+## Policy trong cluster (Kyverno)
+
+Áp cho namespace `shop`, ở chế độ Enforce:
+
+| Policy | Chặn |
+|---|---|
+| [verify-shop-images](policies/verify-shop-images.yaml) | Image app không được ký bởi `devsecops.yml@refs/heads/main` (cosign keyless, Rekor). Lớp thứ hai sau promote: sửa tay manifest hay `kubectl set image` cũng không lọt. |
+| [restrict-registries](policies/restrict-registries.yaml) | Image ngoài `ghcr.io/nguyenxduc/electric-ecommerce-*` và `pgvector/pgvector` |
+| [pod-hygiene](policies/pod-hygiene.yaml) | Tag `latest`/thiếu tag; container thiếu requests cpu/memory hoặc limits memory |
+
+Pod Security `restricted` (non-root, drop ALL, seccomp) do chính Kubernetes thực thi; Kyverno bổ sung phần PSA không xét.
+
+## Quan sát
+
+- API xuất `/metrics` (prom-client): histogram `http_request_duration_seconds{method,route,status}`; route là mẫu route đã giới hạn số lượng. `/metrics` không đi qua ingress.
+- [apps/shop/monitoring.yaml](apps/shop/monitoring.yaml): ServiceMonitor, recording rule (rate, tỷ lệ 5xx, p95) và alert `ShopApiDown`, `ShopHighErrorRate` (>5%), `ShopHighLatencyP95` (>1s), `ShopPodRestarting`.
+- Dashboard: [apps/shop/dashboards/shop-slo.json](apps/shop/dashboards/shop-slo.json).
+
 ## Dựng từ đầu
 
 Cần Docker Desktop, `k3d`, `kubectl`, `gh` (đã đăng nhập).
@@ -73,6 +92,7 @@ docker build -t localhost:5001/shop-web:$SHA frontend && docker push localhost:5
 ```
 
 - Shop: http://shop.localhost:8080 (admin `admin@example.com` / `password123`)
+- Grafana: http://grafana.localhost:8080, user `admin`, mật khẩu trong `~/.ngx-platform/grafana-admin.env`; dashboard "Shop / SLO"
 - ArgoCD: http://argocd.localhost:8080, user `admin`, mật khẩu: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`
 
 ## Cấu trúc

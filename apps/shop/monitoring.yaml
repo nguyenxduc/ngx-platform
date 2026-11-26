@@ -1,0 +1,63 @@
+# Quan sat shop: Prometheus scrape /metrics cua api, rule canh bao theo SLO,
+# dashboard Grafana (sidecar nap moi ConfigMap co label grafana_dashboard).
+# CRD do kube-prometheus-stack cai; bo qua dry-run neu app monitoring chua sync xong.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      app: api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shop
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: shop.slo
+      rules:
+        - record: shop:http_requests:rate5m
+          expr: sum(rate(http_request_duration_seconds_count{namespace="shop"}[5m]))
+        - record: shop:http_errors_5xx:ratio5m
+          expr: |
+            sum(rate(http_request_duration_seconds_count{namespace="shop",status="5xx"}[5m]))
+            / clamp_min(sum(rate(http_request_duration_seconds_count{namespace="shop"}[5m])), 1e-9)
+        - record: shop:http_latency_seconds:p95_5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="shop"}[5m])))
+        - alert: ShopApiDown
+          expr: absent(up{namespace="shop", service="api"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "API shop khong scrape duoc (pod chet hoac /metrics loi)"
+        - alert: ShopHighErrorRate
+          expr: shop:http_errors_5xx:ratio5m > 0.05 and shop:http_requests:rate5m > 0.1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ty le loi 5xx cua shop {{ $value | humanizePercentage }} (> 5%) trong 5 phut"
+        - alert: ShopHighLatencyP95
+          expr: shop:http_latency_seconds:p95_5m > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 latency cua shop {{ $value | humanizeDuration }} (> 1s)"
+        - alert: ShopPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="shop"}[15m]) > 3
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} restart {{ $value }} lan trong 15 phut"

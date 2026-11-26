@@ -14,6 +14,16 @@ resources:
   - worker.yaml
   - web.yaml
   - ingress.yaml
+  - monitoring.yaml
+# Dashboard Grafana: sidecar nap ConfigMap co label grafana_dashboard.
+configMapGenerator:
+  - name: shop-dashboard
+    files:
+      - dashboards/shop-slo.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
 # CI se bump newTag (tag = short SHA cua ngx-e-commerce).
 images:
   - name: shop-api

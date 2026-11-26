@@ -12,3 +12,5 @@
 {"ts":"2026-11-26T18:44:09.654Z","kind":"gotcha","scope":"ci","text":"Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF."}
 {"ts":"2026-11-26T18:44:09.777Z","kind":"gotcha","scope":"shop","text":"Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation."}
 {"ts":"2026-11-26T18:49:59.846Z","kind":"gotcha","scope":"github","text":"Repo GitHub cua app ten la nguyenxduc/electric-ecommerce (thu muc local ngx-e-commerce); nguyenxduc/ngx-e-commerce la repo KHAC. Kiem git remote -v truoc khi goi gh api."}
+{"ts":"2026-11-26T19:02:51.908Z","kind":"note","scope":"monitoring","text":"Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false)."}
+{"ts":"2026-11-26T19:02:52.070Z","kind":"security","scope":"kyverno","text":"Namespace shop: Kyverno Enforce verify chu ky image app (devsecops.yml@refs/heads/main). Image moi phai di qua pipeline; registry local khong con chay duoc trong shop."}

@@ -8,3 +8,4 @@ kubeconfig*
 .terraform/
 .claude/settings.local.json
 .omc/
+out/

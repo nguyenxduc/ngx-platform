@@ -1,0 +1,27 @@
+# Policy Kyverno. Co the sync truoc khi CRD cua Kyverno san sang: bo qua dry-run
+# va thu lai cho toi khi Kyverno len.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policies
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: policies
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

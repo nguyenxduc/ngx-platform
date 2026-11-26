@@ -2,12 +2,13 @@
 
 <!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->
 
-## Security pins (4) — đọc trước mọi việc
+## Security pins (5) — đọc trước mọi việc
 
 - [k8s] Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync.
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
 - [ci] Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR.
 - [ci] Promote image chi sau khi cosign verify dung danh tinh devsecops.yml@refs/heads/main cua ngx-e-commerce; repo app khong co token ghi vao repo nay.
+- [kyverno] Namespace shop: Kyverno Enforce verify chu ky image app (devsecops.yml@refs/heads/main). Image moi phai di qua pipeline; registry local khong con chay duoc trong shop.
 
 ## argocd
 
@@ -29,6 +30,10 @@
 
 - 2026-11-26 [gotcha] Image local: push localhost:5001/<ten>:<tag>, manifest dung registry.localhost:5001/<ten>:<tag> (mirror trong registries.yaml cua k3s).
 - 2026-11-26 [gotcha] Windows: k3d mac dinh ghi kubeconfig tro host.docker.internal (IP LAN) va timeout; dat kubeAPI.hostIP 127.0.0.1 trong k3d/cluster.yaml.
+
+## monitoring
+
+- 2026-11-26 [note] Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false).
 
 ## shop
 

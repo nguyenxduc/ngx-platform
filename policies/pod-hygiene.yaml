@@ -1,0 +1,39 @@
+# Bo sung cho Pod Security "restricted" (PSA khong xet tag hay resources).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: pod-hygiene
+spec:
+  background: true
+  rules:
+    - name: no-latest-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [shop]
+      validate:
+        failureAction: Enforce
+        message: "Image phai co tag cu the, khong dung :latest hoac bo trong tag."
+        pattern:
+          spec:
+            containers:
+              - image: "*:* & !*:latest"
+    - name: require-requests-limits
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [shop]
+      validate:
+        failureAction: Enforce
+        message: "Container phai khai bao requests cpu/memory va limits memory."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    memory: "?*"
