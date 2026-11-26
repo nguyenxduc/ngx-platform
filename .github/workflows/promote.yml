@@ -48,22 +48,24 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{7,40}$ ]] || { echo "SHA khong hop le: '$SHA'"; exit 1; }
           echo "TAG=${SHA::7}" >> "$GITHUB_ENV"
 
-      - name: Verify chu ky cosign
-        run: |
-          for img in api web; do
-            cosign verify "$IMAGE_PREFIX-$img:$TAG" \
-              --certificate-identity "$SIGNER" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-            echo "$img:$TAG chu ky hop le"
-          done
-
-      - name: Bump tag
+      # Verify roi pin DIGEST da verify (khong pin tag): tag co the bi tro sang image
+      # khac sau luc verify, digest thi khong.
+      - name: Verify chu ky cosign + pin digest
         run: |
           f=apps/shop/kustomization.yaml
           for img in api web; do
-            NAME="$IMAGE_PREFIX-$img" yq -i \
-              '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG))' "$f"
+            DIGEST=$(cosign verify "$IMAGE_PREFIX-$img:$TAG" \
+              --certificate-identity "$SIGNER" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              | jq -r '.[0].critical.image."docker-manifest-digest"')
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Khong lay duoc digest $img"; exit 1; }
+            echo "$img:$TAG chu ky hop le ($DIGEST)"
+            NAME="$IMAGE_PREFIX-$img" DIGEST="$DIGEST" yq -i \
+              '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG) | .digest = strenv(DIGEST))' "$f"
           done
+
+      - name: Commit
+        run: |
           if git diff --quiet; then echo "Da o $TAG, khong doi."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
