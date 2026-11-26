@@ -1,0 +1,10 @@
+{
+  "name": "ngx-platform",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "memory": "node scripts/memory.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

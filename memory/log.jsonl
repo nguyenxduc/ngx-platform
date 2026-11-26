@@ -1,0 +1,4 @@
+{"ts":"2026-11-26T16:42:31.667Z","kind":"security","scope":"k8s","text":"Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync."}
+{"ts":"2026-11-26T16:42:31.770Z","kind":"security","scope":"secrets","text":"Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml."}
+{"ts":"2026-11-26T16:42:31.874Z","kind":"security","scope":"ci","text":"Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR."}
+{"ts":"2026-11-26T16:42:31.988Z","kind":"gotcha","scope":"windows","text":"Docker DB dev của ngx-e-commerce chạy port 55432 vì Postgres native chiếm 5432."}
