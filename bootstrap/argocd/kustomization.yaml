@@ -1,0 +1,19 @@
+# ArgoCD cai tu manifest chinh thuc, pin phien ban. Sau bootstrap, Application
+# `argocd` (clusters/local/argocd.yaml) tu quan ly thu muc nay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.3/manifests/install.yaml
+  - ingress.yaml
+patches:
+  # Local khong co TLS: argocd-server phuc vu HTTP sau Traefik.
+  - target:
+      kind: ConfigMap
+      name: argocd-cmd-params-cm
+    patch: |-
+      - op: add
+        path: /data
+        value:
+          server.insecure: "true"

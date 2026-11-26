@@ -2,3 +2,8 @@
 {"ts":"2026-11-26T16:42:31.770Z","kind":"security","scope":"secrets","text":"Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml."}
 {"ts":"2026-11-26T16:42:31.874Z","kind":"security","scope":"ci","text":"Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR."}
 {"ts":"2026-11-26T16:42:31.988Z","kind":"gotcha","scope":"windows","text":"Docker DB dev của ngx-e-commerce chạy port 55432 vì Postgres native chiếm 5432."}
+{"ts":"2026-11-26T17:13:39.911Z","kind":"gotcha","scope":"k3d","text":"Windows: k3d mac dinh ghi kubeconfig tro host.docker.internal (IP LAN) va timeout; dat kubeAPI.hostIP 127.0.0.1 trong k3d/cluster.yaml."}
+{"ts":"2026-11-26T17:13:40.019Z","kind":"gotcha","scope":"k3d","text":"Image local: push localhost:5001/<ten>:<tag>, manifest dung registry.localhost:5001/<ten>:<tag> (mirror trong registries.yaml cua k3s)."}
+{"ts":"2026-11-26T17:13:40.160Z","kind":"gotcha","scope":"windows","text":"Git Bash doi path /etc/... thanh C:/Program Files/Git/...; dung MSYS_NO_PATHCONV=1 khi docker exec hoac kubectl exec voi path tuyet doi."}
+{"ts":"2026-11-26T17:13:40.303Z","kind":"gotcha","scope":"shop","text":"Seed xoa sach DB: seed Job tu bo qua khi bang user co du lieu. Khong bao gio chay node seed/index.js tay tren cluster."}
+{"ts":"2026-11-26T17:13:40.432Z","kind":"note","scope":"argocd","text":"Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2."}

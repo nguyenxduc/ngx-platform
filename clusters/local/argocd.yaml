@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: bootstrap/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      # Khong prune chinh ArgoCD: xoa nham mot file la tu cat canh.
+      prune: false
+      selfHeal: true
+    syncOptions:
+      # CRD cua ArgoCD vuot gioi han annotation cua client-side apply.
+      - ServerSideApply=true

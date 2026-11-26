@@ -8,6 +8,20 @@
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
 - [ci] Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR.
 
+## argocd
+
+- 2026-11-26 [note] Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2.
+
+## k3d
+
+- 2026-11-26 [gotcha] Image local: push localhost:5001/<ten>:<tag>, manifest dung registry.localhost:5001/<ten>:<tag> (mirror trong registries.yaml cua k3s).
+- 2026-11-26 [gotcha] Windows: k3d mac dinh ghi kubeconfig tro host.docker.internal (IP LAN) va timeout; dat kubeAPI.hostIP 127.0.0.1 trong k3d/cluster.yaml.
+
+## shop
+
+- 2026-11-26 [gotcha] Seed xoa sach DB: seed Job tu bo qua khi bang user co du lieu. Khong bao gio chay node seed/index.js tay tren cluster.
+
 ## windows
 
+- 2026-11-26 [gotcha] Git Bash doi path /etc/... thanh C:/Program Files/Git/...; dung MSYS_NO_PATHCONV=1 khi docker exec hoac kubectl exec voi path tuyet doi.
 - 2026-11-26 [gotcha] Docker DB dev của ngx-e-commerce chạy port 55432 vì Postgres native chiếm 5432.

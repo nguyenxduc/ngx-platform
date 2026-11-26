@@ -7,7 +7,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | Phần | Trạng thái |
 |---|---|
 | Harness agent: hook chặn lệnh ghi, memory, prompt contract, 2 subagent | ✅ |
-| k3d + ArgoCD + deploy shop | ⏳ |
+| k3d + ArgoCD (app-of-apps, tự quản lý) + deploy shop | ✅ |
 | Pipeline DevSecOps (ở repo app) | ⏳ |
 | Kyverno, observability | ⏳ |
 | RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR | ⏳ |
@@ -20,9 +20,55 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 3. **Apply Gate**: đường ghi duy nhất là PR; người merge.
 4. **Prompt contract**: yêu cầu ngắn → goal/scope/done, kiểm fact trước khi làm ([.claude/skills/contract](.claude/skills/contract/SKILL.md)).
 
+## Kiến trúc cluster
+
+```mermaid
+flowchart LR
+  dev["git push main"] --> gh[("GitHub<br/>ngx-platform")]
+  gh -->|deploy key chỉ đọc| argo["ArgoCD<br/>app root"]
+  argo --> appArgo["app argocd<br/>(tự quản lý)"]
+  argo --> appShop["app shop"]
+  subgraph shop["namespace shop (PSA restricted)"]
+    pg[("postgres<br/>wave 0")] --> mig["migrate Job<br/>Sync hook, wave 1"]
+    mig --> api["api"] & worker["worker"] & seed["seed Job<br/>chỉ chạy khi DB rỗng"]
+    web["web (nginx)"]
+  end
+  appShop --> shop
+  user["Trình duyệt<br/>shop.localhost:8080"] --> traefik["Traefik"] -->|/| web
+  traefik -->|/api, /socket.io| api
+```
+
+- Image build từ repo ngx-e-commerce, push vào registry local `localhost:5001`, pod kéo `registry.localhost:5001/shop-{api,web}:<sha>`. Tag nằm ở [apps/shop/kustomization.yaml](apps/shop/kustomization.yaml).
+- Secret (`shop-secrets`, credential repo) do [scripts/bootstrap.sh](scripts/bootstrap.sh) sinh ngẫu nhiên, không nằm trong Git.
+- Mọi container: non-root, `readOnlyRootFilesystem`, drop ALL capabilities, seccomp `RuntimeDefault`; namespace bật Pod Security `restricted` nên manifest vi phạm bị API server từ chối.
+
+## Dựng từ đầu
+
+Cần Docker Desktop, `k3d`, `kubectl`, `gh` (đã đăng nhập).
+
+```sh
+GEMINI_API_KEY=... ./scripts/bootstrap.sh    # key tuỳ chọn; thiếu thì AI tắt
+
+# build + push image từ repo app (tag = short SHA)
+cd ../ngx-e-commerce && SHA=$(git rev-parse --short HEAD)
+docker build -t localhost:5001/shop-api:$SHA backend  && docker push localhost:5001/shop-api:$SHA
+docker build -t localhost:5001/shop-web:$SHA frontend && docker push localhost:5001/shop-web:$SHA
+# sửa newTag trong apps/shop/kustomization.yaml, commit, push -> ArgoCD sync
+```
+
+- Shop: http://shop.localhost:8080 (admin `admin@example.com` / `password123`)
+- ArgoCD: http://argocd.localhost:8080, user `admin`, mật khẩu: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`
+
 ## Cấu trúc
 
 ```
+bootstrap/
+  argocd/              ArgoCD v3.6.3 (manifest chính thức) + ingress
+  root.yaml            Application gốc -> clusters/local
+clusters/local/        Application con: argocd, shop
+apps/shop/             manifest shop (kustomize)
+k3d/cluster.yaml       cluster 1 server + 1 agent, registry local, ingress :8080
+scripts/bootstrap.sh   dựng cluster, ArgoCD, secret (người chạy, không phải agent)
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi

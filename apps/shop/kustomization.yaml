@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shop
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: shop
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - migrate-job.yaml
+  - seed-job.yaml
+  - api.yaml
+  - worker.yaml
+  - web.yaml
+  - ingress.yaml
+# CI se bump newTag (tag = short SHA cua ngx-e-commerce).
+images:
+  - name: shop-api
+    newName: registry.localhost:5001/shop-api
+    newTag: 39a5fbf
+  - name: shop-web
+    newName: registry.localhost:5001/shop-web
+    newTag: 39a5fbf

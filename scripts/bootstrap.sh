@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Dung cluster local tu so 0: k3d + registry, ArgoCD, credential repo, secret cua shop,
+# Application goc. Chay lai nhieu lan van an toan (buoc nao co roi thi bo qua).
+#
+# NGUOI chay script nay, khong phai agent: no ghi thang vao cluster (hook guard.mjs
+# chan cac lenh nay trong session agent). Sau bootstrap, moi thay doi di qua Git.
+#
+#   GEMINI_API_KEY=... ./scripts/bootstrap.sh     # key Gemini tuy chon (AI tat neu thieu)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="nguyenxduc/ngx-platform"
+# Khoa deploy nam NGOAI repo, khong bao gio commit.
+KEY_DIR="${NGX_KEY_DIR:-$HOME/.ngx-platform}"
+KEY="$KEY_DIR/argocd_deploy_key"
+
+need() { command -v "$1" >/dev/null || { echo "thieu lenh: $1" >&2; exit 1; }; }
+for c in docker k3d kubectl gh ssh-keygen openssl; do need "$c"; done
+
+echo "==> cluster"
+if ! k3d cluster list ngx >/dev/null 2>&1; then
+  k3d cluster create --config "$ROOT/k3d/cluster.yaml"
+fi
+kubectl config use-context k3d-ngx >/dev/null
+
+echo "==> ArgoCD"
+# Server-side: CRD cua ArgoCD qua lon cho client-side apply.
+kubectl apply --server-side --force-conflicts -k "$ROOT/bootstrap/argocd" >/dev/null
+kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
+kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=300s
+
+echo "==> credential repo (deploy key chi doc)"
+if ! kubectl -n argocd get secret repo-ngx-platform >/dev/null 2>&1; then
+  mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
+  [ -f "$KEY" ] || ssh-keygen -t ed25519 -N "" -C "argocd-k3d-ngx" -f "$KEY" >/dev/null
+  # Mac dinh gh tao deploy key read-only. Chi bo qua loi "da ton tai".
+  if ! out="$(gh repo deploy-key add "$KEY.pub" --repo "$REPO" --title "argocd-k3d-ngx" 2>&1)"; then
+    echo "$out" | grep -qi "already" || { echo "$out" >&2; exit 1; }
+  fi
+  # Tao + gan nhan trong mot lan apply: bi ngat giua chung thi lan sau van tao lai du.
+  kubectl -n argocd create secret generic repo-ngx-platform --dry-run=client -o yaml \
+    --from-literal=type=git \
+    --from-literal=url="git@github.com:$REPO.git" \
+    --from-file=sshPrivateKey="$KEY" |
+    kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml |
+    kubectl apply -f -
+fi
+
+echo "==> secret cua shop (sinh ngau nhien, khong nam trong Git)"
+kubectl get ns shop >/dev/null 2>&1 || kubectl create ns shop
+# Luu ban goc o $KEY_DIR (0600): POSTGRES_PASSWORD chi co hieu luc luc initdb, nen
+# neu Secret bi xoa ma PVC con, phai tao lai DUNG mat khau cu. Doc tu file, khong
+# dua secret vao tham so lenh (process khac doc duoc).
+ENV_FILE="$KEY_DIR/shop-secrets.env"
+if [ ! -f "$ENV_FILE" ]; then
+  if kubectl -n shop get pvc data-postgres-0 >/dev/null 2>&1; then
+    echo "PVC postgres con ma khong co $ENV_FILE: khong sinh mat khau moi (se lech voi DB). Khoi phuc file roi chay lai." >&2
+    exit 1
+  fi
+  mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
+  PG_PASS="$(openssl rand -hex 24)"
+  ( umask 077; cat > "$ENV_FILE" <<ENV
+POSTGRES_PASSWORD=$PG_PASS
+DATABASE_URL=postgresql://postgres:$PG_PASS@postgres:5432/ecommerce?schema=public
+ACCESS_TOKEN_SECRET=$(openssl rand -hex 32)
+GEMINI_API_KEY=${GEMINI_API_KEY:-}
+ENV
+  )
+fi
+if ! kubectl -n shop get secret shop-secrets >/dev/null 2>&1; then
+  kubectl -n shop create secret generic shop-secrets --from-env-file="$ENV_FILE"
+fi
+
+echo "==> Application goc"
+kubectl apply -f "$ROOT/bootstrap/root.yaml"
+
+cat <<MSG
+
+Xong. ArgoCD sync tu GitHub ($REPO, nhanh main).
+  Shop:   http://shop.localhost:8080
+  ArgoCD: http://argocd.localhost:8080  (user admin)
+  Mat khau ArgoCD: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+Image local: docker push localhost:5001/<ten>:<tag>, pod keo registry.localhost:5001/<ten>:<tag>.
+MSG

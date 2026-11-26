@@ -1,0 +1,21 @@
+# Cluster local: 1 server + 1 agent, Traefik (k3s mac dinh) nhan ingress qua host port 8080.
+# Registry local: host push vao localhost:5001, pod keo tu registry.localhost:5001 (mirror trong registries.yaml cua k3s).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: ngx
+kubeAPI:
+  # Windows: mac dinh kubeconfig tro host.docker.internal (IP LAN) va timeout.
+  hostIP: "127.0.0.1"
+  hostPort: "6550"
+servers: 1
+agents: 1
+ports:
+  - port: 8080:80
+    nodeFilters:
+      - loadbalancer
+registries:
+  create:
+    name: registry.localhost
+    host: "127.0.0.1"
+    hostPort: "5001"

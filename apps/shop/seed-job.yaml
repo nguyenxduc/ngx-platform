@@ -1,0 +1,56 @@
+# Seed du lieu demo MOT lan. seed/index.js xoa sach DB truoc khi nap, nen job tu
+# kiem tra: da co user thi bo qua. Job bi tao lai (xoa nham, doi spec) cung khong
+# xoa du lieu that. La hook PostSync: Job khong sua duoc spec, de lam tai nguyen
+# thuong thi lan bump tag sau ArgoCD bao "field is immutable" va ket sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: shop-api
+          command:
+            - sh
+            - -c
+            - |
+              node --input-type=module -e 'import { prisma } from "./lib/db.js"; const n = await prisma.user.count(); await prisma.$disconnect(); process.exit(n ? 3 : 0)'
+              rc=$?
+              if [ "$rc" = 3 ]; then echo "DB da co du lieu, bo qua seed"; exit 0; fi
+              [ "$rc" = 0 ] && exec node seed/index.js
+              exit "$rc"
+          envFrom:
+            - configMapRef:
+                name: shop-config
+            - secretRef:
+                name: shop-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
