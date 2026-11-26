@@ -17,8 +17,10 @@ resources:
 # CI se bump newTag (tag = short SHA cua ngx-e-commerce).
 images:
   - name: shop-api
-    newName: registry.localhost:5001/shop-api
-    newTag: abdf80a
+    newName: ghcr.io/nguyenxduc/electric-ecommerce-api
+    newTag: f30127e
+    digest: sha256:89bdf86c213e2cf1690e586c90f4a4c975a26df03d846bd3f984903f1eae4320
   - name: shop-web
-    newName: registry.localhost:5001/shop-web
-    newTag: abdf80a
+    newName: ghcr.io/nguyenxduc/electric-ecommerce-web
+    newTag: f30127e
+    digest: sha256:f32903a1976d344010e0ab75d217301406f8210c575ccf43c8f954b619041745
