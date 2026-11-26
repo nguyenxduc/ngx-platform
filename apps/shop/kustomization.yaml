@@ -28,9 +28,9 @@ configMapGenerator:
 images:
   - name: shop-api
     newName: ghcr.io/nguyenxduc/electric-ecommerce-api
-    newTag: f30127e
-    digest: sha256:89bdf86c213e2cf1690e586c90f4a4c975a26df03d846bd3f984903f1eae4320
+    newTag: "25100e0"
+    digest: sha256:9219b5e24476c0a86719a29574b8086e0c8f564bd22c3b7cd5d57bde0ba5a0fc
   - name: shop-web
     newName: ghcr.io/nguyenxduc/electric-ecommerce-web
-    newTag: f30127e
+    newTag: "25100e0"
     digest: sha256:f32903a1976d344010e0ab75d217301406f8210c575ccf43c8f954b619041745
