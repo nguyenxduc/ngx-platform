@@ -1,4 +1,4 @@
-# Promote image tu ngx-e-commerce vao cluster theo kieu KEO (pull):
+# Promote image tu ngx-e-commerce (repo GitHub nguyenxduc/electric-ecommerce) vao cluster theo kieu KEO (pull):
 # repo app khong giu token ghi nao vao repo nay. Workflow nay tu tim ban build xanh
 # moi nhat tren main, VERIFY chu ky cosign (dung danh tinh workflow DevSecOps tren main),
 # roi moi bump tag trong apps/shop/kustomization.yaml. ArgoCD sync tu Git.
@@ -24,9 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_REPO: nguyenxduc/ngx-e-commerce
-  IMAGE_PREFIX: ghcr.io/nguyenxduc/ngx-e-commerce
-  SIGNER: https://github.com/nguyenxduc/ngx-e-commerce/.github/workflows/devsecops.yml@refs/heads/main
+  APP_REPO: nguyenxduc/electric-ecommerce
+  IMAGE_PREFIX: ghcr.io/nguyenxduc/electric-ecommerce
+  SIGNER: https://github.com/nguyenxduc/electric-ecommerce/.github/workflows/devsecops.yml@refs/heads/main
 
 jobs:
   promote:

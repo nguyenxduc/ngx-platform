@@ -11,3 +11,4 @@
 {"ts":"2026-11-26T18:44:09.504Z","kind":"gotcha","scope":"images","text":"nginxinc/nginx-unprivileged cham ban va (1.28.2 co CVE CRITICAL); web dung alpine + apk nginx, chay uid 101, ghi vao /tmp."}
 {"ts":"2026-11-26T18:44:09.654Z","kind":"gotcha","scope":"ci","text":"Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF."}
 {"ts":"2026-11-26T18:44:09.777Z","kind":"gotcha","scope":"shop","text":"Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation."}
+{"ts":"2026-11-26T18:49:59.846Z","kind":"gotcha","scope":"github","text":"Repo GitHub cua app ten la nguyenxduc/electric-ecommerce (thu muc local ngx-e-commerce); nguyenxduc/ngx-e-commerce la repo KHAC. Kiem git remote -v truoc khi goi gh api."}

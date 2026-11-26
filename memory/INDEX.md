@@ -17,6 +17,10 @@
 
 - 2026-11-26 [gotcha] Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF.
 
+## github
+
+- 2026-11-26 [gotcha] Repo GitHub cua app ten la nguyenxduc/electric-ecommerce (thu muc local ngx-e-commerce); nguyenxduc/ngx-e-commerce la repo KHAC. Kiem git remote -v truoc khi goi gh api.
+
 ## images
 
 - 2026-11-26 [gotcha] nginxinc/nginx-unprivileged cham ban va (1.28.2 co CVE CRITICAL); web dung alpine + apk nginx, chay uid 101, ghi vao /tmp.
