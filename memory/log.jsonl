@@ -7,3 +7,7 @@
 {"ts":"2026-11-26T17:13:40.160Z","kind":"gotcha","scope":"windows","text":"Git Bash doi path /etc/... thanh C:/Program Files/Git/...; dung MSYS_NO_PATHCONV=1 khi docker exec hoac kubectl exec voi path tuyet doi."}
 {"ts":"2026-11-26T17:13:40.303Z","kind":"gotcha","scope":"shop","text":"Seed xoa sach DB: seed Job tu bo qua khi bang user co du lieu. Khong bao gio chay node seed/index.js tay tren cluster."}
 {"ts":"2026-11-26T17:13:40.432Z","kind":"note","scope":"argocd","text":"Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2."}
+{"ts":"2026-11-26T18:44:09.371Z","kind":"security","scope":"ci","text":"Promote image chi sau khi cosign verify dung danh tinh devsecops.yml@refs/heads/main cua ngx-e-commerce; repo app khong co token ghi vao repo nay."}
+{"ts":"2026-11-26T18:44:09.504Z","kind":"gotcha","scope":"images","text":"nginxinc/nginx-unprivileged cham ban va (1.28.2 co CVE CRITICAL); web dung alpine + apk nginx, chay uid 101, ghi vao /tmp."}
+{"ts":"2026-11-26T18:44:09.654Z","kind":"gotcha","scope":"ci","text":"Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF."}
+{"ts":"2026-11-26T18:44:09.777Z","kind":"gotcha","scope":"shop","text":"Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation."}

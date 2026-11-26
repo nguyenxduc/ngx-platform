@@ -8,7 +8,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 |---|---|
 | Harness agent: hook chặn lệnh ghi, memory, prompt contract, 2 subagent | ✅ |
 | k3d + ArgoCD (app-of-apps, tự quản lý) + deploy shop | ✅ |
-| Pipeline DevSecOps (ở repo app) | ⏳ |
+| Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno, observability | ⏳ |
 | RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR | ⏳ |
 | Live bus, site showcase | ⏳ |
@@ -41,6 +41,22 @@ flowchart LR
 - Image build từ repo ngx-e-commerce, push vào registry local `localhost:5001`, pod kéo `registry.localhost:5001/shop-{api,web}:<sha>`. Tag nằm ở [apps/shop/kustomization.yaml](apps/shop/kustomization.yaml).
 - Secret (`shop-secrets`, credential repo) do [scripts/bootstrap.sh](scripts/bootstrap.sh) sinh ngẫu nhiên, không nằm trong Git.
 - Mọi container: non-root, `readOnlyRootFilesystem`, drop ALL capabilities, seccomp `RuntimeDefault`; namespace bật Pod Security `restricted` nên manifest vi phạm bị API server từ chối.
+
+## Đường đi của một thay đổi
+
+```mermaid
+flowchart LR
+  pr["push / PR<br/>ngx-e-commerce"] --> gates["gitleaks · semgrep · trivy fs<br/>hadolint · trivy config · test"]
+  gates --> img["build → trivy image<br/>→ SBOM CycloneDX"]
+  img -->|main| ghcr[("GHCR<br/>ký cosign keyless<br/>+ attest SBOM")]
+  ghcr -.->|"promote.yml (mỗi giờ / tay):<br/>cosign verify rồi bump tag"| plat[("ngx-platform<br/>apps/shop")]
+  plat -->|ArgoCD sync| k3d["k3d"]
+```
+
+- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, rồi mới bump tag. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image.
+- [ci.yml](.github/workflows/ci.yml) chặn manifest hỏng: test harness, `kustomize build` + kubeconform, trivy config (HIGH/CRITICAL), gitleaks.
+- Action pin theo commit SHA, công cụ chạy từ image pin version.
+- Lần promote đầu đổi image từ registry local sang GHCR. Package GHCR phải public (hoặc thêm imagePullSecret) để cluster kéo được.
 
 ## Dựng từ đầu
 

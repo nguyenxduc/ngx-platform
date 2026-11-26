@@ -1,0 +1,53 @@
+# Kiem tra moi thay doi cua repo platform truoc khi ArgoCD sync no.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    name: Harness tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm test
+
+  manifests:
+    name: Manifests (render + schema + misconfig)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Render + kubeconform
+        run: |
+          mkdir -p out
+          kustomize build apps/shop > out/shop.yaml
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary -ignore-missing-schemas out/shop.yaml
+      - name: Trivy config (chan HIGH/CRITICAL)
+        run: >
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.76.2 config --quiet
+          --severity HIGH,CRITICAL --exit-code 1 /src/apps
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: >
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --no-banner --redact --config /repo/.gitleaks.toml

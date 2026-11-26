@@ -2,15 +2,24 @@
 
 <!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->
 
-## Security pins (3) — đọc trước mọi việc
+## Security pins (4) — đọc trước mọi việc
 
 - [k8s] Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync.
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
 - [ci] Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR.
+- [ci] Promote image chi sau khi cosign verify dung danh tinh devsecops.yml@refs/heads/main cua ngx-e-commerce; repo app khong co token ghi vao repo nay.
 
 ## argocd
 
 - 2026-11-26 [note] Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2.
+
+## ci
+
+- 2026-11-26 [gotcha] Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF.
+
+## images
+
+- 2026-11-26 [gotcha] nginxinc/nginx-unprivileged cham ban va (1.28.2 co CVE CRITICAL); web dung alpine + apk nginx, chay uid 101, ghi vao /tmp.
 
 ## k3d
 
@@ -19,6 +28,7 @@
 
 ## shop
 
+- 2026-11-26 [gotcha] Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation.
 - 2026-11-26 [gotcha] Seed xoa sach DB: seed Job tu bo qua khi bang user co du lieu. Khong bao gio chay node seed/index.js tay tren cluster.
 
 ## windows

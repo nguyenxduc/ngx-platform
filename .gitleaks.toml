@@ -1,0 +1,7 @@
+# gitleaks: bo luat mac dinh, chi bo qua fixture gia co chu dich.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Khoa AWS gia trong test cua scripts/memory.mjs (kiem tra bo loc secret)"
+regexes = ['''AKIAABCDEFGHIJKLMNOP''']
