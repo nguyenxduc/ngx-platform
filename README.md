@@ -11,8 +11,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
 | Log tập trung (Loki + Alloy, datasource trong Grafana) | ✅ |
-| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR | ⏳ |
-| Live bus, site showcase | ⏳ |
+| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR (branch protection `main`) | ⏳ chờ merge PR |
 
 ## Vòng kiểm soát agent
 

@@ -15,3 +15,4 @@
 {"ts":"2026-11-26T19:02:51.908Z","kind":"note","scope":"monitoring","text":"Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false)."}
 {"ts":"2026-11-26T19:02:52.070Z","kind":"security","scope":"kyverno","text":"Namespace shop: Kyverno Enforce verify chu ky image app (devsecops.yml@refs/heads/main). Image moi phai di qua pipeline; registry local khong con chay duoc trong shop."}
 {"ts":"2026-11-26T19:06:21.726Z","kind":"gotcha","scope":"kyverno","text":"Kyverno 1.20 khong con thuc thi kyverno.io/v1 ClusterPolicy (status Unsupported): dung policies.kyverno.io/v1 ValidatingPolicy/ImageValidatingPolicy (CEL)."}
+{"ts":"2026-11-28T08:33:38.221Z","kind":"gotcha","scope":"github","text":"Branch protection tren main tra 403 vi repo private goi mien phi; Apply Gate khong ep duoc bang GitHub settings. Muon ep phai nang goi hoac public repo."}

@@ -10,6 +10,8 @@ Repo GitOps + hạ tầng + harness agent cho app ngx-e-commerce (repo riêng, c
 4. **Đầu task dùng skill `contract`:** viết GOAL/INPUT/OUTPUT/SCOPE/DONE/NON-GOALS và kiểm fact với trạng thái thật.
 5. **Đọc `memory/INDEX.md` trước khi làm**, mục Security pins trước.
 
+**Giới hạn của hook:** `guard.mjs` chỉ khớp chuỗi lệnh, lách được (đường dẫn tuyệt đối, alias, biến môi trường). Ranh giới thật là RBAC `agent-ro`, và chỉ có hiệu lực khi kubectl của agent dùng kubeconfig chỉ chứa context `agent-ro`, không chứa admin. Máy dev có admin nên agent phải được chạy với `KUBECONFIG` riêng.
+
 ## Subagent
 
 | Agent | Khi nào | Quyền |
