@@ -91,6 +91,14 @@ docker build -t localhost:5001/shop-web:$SHA frontend && docker push localhost:5
 # sửa newTag trong apps/shop/kustomization.yaml, commit, push -> ArgoCD sync
 ```
 
+Kubeconfig chỉ đọc cho agent (token `agent-ro` hạn 7 ngày, ghi ra `~/.ngx-platform/agent-ro.kubeconfig`; `.claude/settings.local.json` đặt `env.KUBECONFIG` trỏ vào đó):
+
+```sh
+./scripts/agent-kubeconfig.sh
+# tự làm mới hằng ngày (Windows):
+schtasks /Create /SC DAILY /TN ngx-agent-token /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'cd /d/ngx-platform && ./scripts/agent-kubeconfig.sh'"
+```
+
 - Shop: http://shop.localhost:8080 (admin `admin@example.com` / `password123`)
 - Grafana: http://grafana.localhost:8080, user `admin`, mật khẩu trong `~/.ngx-platform/grafana-admin.env`; dashboard "Shop / SLO"
 - ArgoCD: http://argocd.localhost:8080, user `admin`, mật khẩu: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`
@@ -105,6 +113,7 @@ clusters/local/        Application con: argocd, shop
 apps/shop/             manifest shop (kustomize)
 k3d/cluster.yaml       cluster 1 server + 1 agent, registry local, ingress :8080
 scripts/bootstrap.sh   dựng cluster, ArgoCD, secret (người chạy, không phải agent)
+scripts/agent-kubeconfig.sh  làm mới kubeconfig agent-ro (người chạy / Task Scheduler)
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi
