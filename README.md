@@ -53,7 +53,8 @@ flowchart LR
   plat -->|ArgoCD sync| k3d["k3d"]
 ```
 
-- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, rồi mới bump tag. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image.
+- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, rồi mới bump tag. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image; nó cũng đi qua PR (branch `promote/<tag>`, tự merge) vì `main` có branch protection.
+- Cron `17 * * * *` của GitHub không đúng giờ: thực tế khoảng 8–9 giờ mới chạy một lần. Cần lên cluster ngay thì chạy tay `gh workflow run promote.yml`.
 - [ci.yml](.github/workflows/ci.yml) chặn manifest hỏng: test harness, `kustomize build` + kubeconform, trivy config (HIGH/CRITICAL), gitleaks.
 - Action pin theo commit SHA, công cụ chạy từ image pin version.
 - Lần promote đầu đổi image từ registry local sang GHCR. Package GHCR phải public (hoặc thêm imagePullSecret) để cluster kéo được.

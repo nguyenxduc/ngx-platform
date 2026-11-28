@@ -20,6 +20,7 @@
 
 ## github
 
+- 2026-11-28 [gotcha] Branch protection main da hieu luc (repo public): push thang bi GH006, ke ca GITHUB_TOKEN cua promote.yml. Promote di qua PR promote/<tag> + tu merge; can bat 'Allow GitHub Actions to create and approve pull requests'.
 - 2026-11-28 [gotcha] Da push thang main va kubectl apply Application truc tiep de verify, ca hai trai CLAUDE.md (PR-only). Tu nay chi push nhanh + PR; guard chan push main.
 - 2026-11-28 [gotcha] Branch protection tren main tra 403 vi repo private goi mien phi; Apply Gate khong ep duoc bang GitHub settings. Muon ep phai nang goi hoac public repo.
 - 2026-11-26 [gotcha] Repo GitHub cua app ten la nguyenxduc/electric-ecommerce (thu muc local ngx-e-commerce); nguyenxduc/ngx-e-commerce la repo KHAC. Kiem git remote -v truoc khi goi gh api.
