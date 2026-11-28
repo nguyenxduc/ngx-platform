@@ -36,6 +36,12 @@ spec:
             dashboards:
               enabled: true
               searchNamespace: ALL
+          # Loki do app logging tao (clusters/local/loki.yaml).
+          additionalDataSources:
+            - name: Loki
+              type: loki
+              url: http://loki.monitoring.svc.cluster.local:3100
+              access: proxy
         prometheus:
           prometheusSpec:
             retention: 2d
