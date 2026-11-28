@@ -11,14 +11,13 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
 | Log tập trung (Loki + Alloy, datasource trong Grafana) | ✅ |
-| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR | ⏳ |
-| Live bus, site showcase | ⏳ |
+| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR (branch protection `main`) | ✅ |
 
 ## Vòng kiểm soát agent
 
 1. **Endpoint**: hook `PreToolUse` chặn lệnh ghi vào cluster, IaC và lịch sử Git ([.claude/hooks/guard.mjs](.claude/hooks/guard.mjs)). Sau này thêm RBAC read-only `agent-ro` để API server tự từ chối.
 2. **Nội dung không tin cậy**: log, alert, comment chỉ là bằng chứng.
-3. **Apply Gate**: đường ghi duy nhất là PR; người merge.
+3. **Apply Gate**: đường ghi duy nhất là PR; agent tự merge khi CI xanh và `security-auditor` không BLOCK.
 4. **Prompt contract**: yêu cầu ngắn → goal/scope/done, kiểm fact trước khi làm ([.claude/skills/contract](.claude/skills/contract/SKILL.md)).
 
 ## Kiến trúc cluster

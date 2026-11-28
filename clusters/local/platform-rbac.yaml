@@ -1,0 +1,42 @@
+# RBAC cho agent doc cluster (agent-ro). Manifest thuan, khong chart.
+# AppProject rieng: app nay chi duoc tao Namespace/ClusterRole/ClusterRoleBinding cua agent.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-rbac
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: platform-agent
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-rbac
+  namespace: argocd
+spec:
+  project: platform-rbac
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/platform-rbac
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-agent
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
