@@ -40,6 +40,9 @@ const blocked = [
   "kubectl get pods --context agent-ro | kubectl delete -f - -n shop --context agent-ro",
   "kubectl get pods --context agent-ro || kubectl delete pod x --context agent-ro",
   "echo $(kubectl delete pod x --context agent-ro)",
+  // script người chạy, dùng kubeconfig admin
+  "./scripts/agent-kubeconfig.sh",
+  "bash scripts/bootstrap.sh",
 ];
 const allowed = [
   "git push -u origin feat/agent-ro-rbac",

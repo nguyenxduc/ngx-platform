@@ -13,6 +13,7 @@ const RULES = [
   { re: /\bhelm\b[^\n]*\s(install|upgrade|uninstall|delete|rollback)\b/, why: "helm ghi trực tiếp bị cấm. Release do ArgoCD quản lý." },
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform ghi trạng thái bị cấm. Chỉ được plan; người chạy apply." },
   { re: /\bargocd\b[^\n]*\sapp\s+(delete|sync|set|rollback|patch)\b/, why: "argocd thao tác ghi bị cấm. Đổi qua Git, không qua CLI." },
+  { re: /\b(bootstrap|agent-kubeconfig)\.sh\b/, why: "Script này dùng kubeconfig admin; người chạy, không phải agent." },
 ];
 
 // Mọi kubectl của agent phải đi qua context agent-ro (RBAC read-only). Cấm exec, đọc secret, đổi kubeconfig.
