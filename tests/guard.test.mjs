@@ -6,6 +6,8 @@ import { check } from "../.claude/hooks/guard.mjs";
 
 const blocked = [
   "git push --force origin main",
+  "git push origin main",
+  "git push -u origin HEAD:main",
   "git push -f",
   "git push origin +main",
   "git -C /x push --force origin main",
@@ -40,7 +42,7 @@ const blocked = [
   "echo $(kubectl delete pod x --context agent-ro)",
 ];
 const allowed = [
-  "git push origin main",
+  "git push -u origin feat/agent-ro-rbac",
   "git push --force-with-lease origin feat/x",
   "kubectl get pods -A --context agent-ro",
   "kubectl describe deploy api -n shop --context agent-ro",

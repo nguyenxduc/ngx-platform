@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 // Động từ có thể đứng sau cờ toàn cục (vd `helm -n shop upgrade`, `git -C x push`), nên không neo vào vị trí.
 const RULES = [
   { re: /\bgit\b[^\n]*\bpush\b[^\n]*(\s--force(?!-with-lease)\b|\s-f\b|\s\+\S)/, why: "git push ép (force) bị cấm. Mở PR thay vì ghi đè lịch sử." },
+  { re: /\bgit\b[^\n]*\bpush\b[^\n]*\s(HEAD:)?(refs\/heads\/)?main\b/, why: "push trực tiếp main bị cấm (CLAUDE.md: đi qua PR). Push nhánh rồi mở PR." },
   { re: /\bkubectl\b(?:\s+\S+)*?\s(apply|create|delete|edit|patch|replace|scale|drain|cordon|uncordon|taint|label|annotate|set|run|debug|cp|attach|expose|port-forward|rollout\s+(restart|undo))\b/, why: "kubectl ghi trực tiếp bị cấm. Sửa manifest trong repo, mở PR để ArgoCD sync.", sandboxOk: /\b(apply|create)\b/ },
   { re: /\bhelm\b[^\n]*\s(install|upgrade|uninstall|delete|rollback)\b/, why: "helm ghi trực tiếp bị cấm. Release do ArgoCD quản lý." },
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform ghi trạng thái bị cấm. Chỉ được plan; người chạy apply." },
