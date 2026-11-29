@@ -6,7 +6,6 @@ labels:
       app.kubernetes.io/part-of: shop
 resources:
   - namespace.yaml
-  - config.yaml
   - postgres.yaml
   - migrate-job.yaml
   - seed-job.yaml
@@ -17,6 +16,10 @@ resources:
   - monitoring.yaml
 # Dashboard Grafana: sidecar nap ConfigMap co label grafana_dashboard.
 configMapGenerator:
+  # Giu hash suffix: doi config thi ten doi, api/worker tu rollout.
+  - name: shop-config
+    envs:
+      - config.properties
   - name: shop-dashboard
     files:
       - dashboards/shop-slo.json
