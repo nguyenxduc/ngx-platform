@@ -2,13 +2,18 @@
 
 <!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->
 
-## Security pins (5) — đọc trước mọi việc
+## Security pins (6) — đọc trước mọi việc
 
 - [k8s] Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync.
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
 - [ci] Action trong workflow pin theo commit SHA; không dùng pull_request_target kèm checkout code PR.
 - [ci] Promote image chi sau khi cosign verify dung danh tinh devsecops.yml@refs/heads/main cua ngx-e-commerce; repo app khong co token ghi vao repo nay.
 - [kyverno] Namespace shop: Kyverno Enforce verify chu ky image app (devsecops.yml@refs/heads/main). Image moi phai di qua pipeline; registry local khong con chay duoc trong shop.
+- [ci] Image công cụ trong docker run/services/container pin tag@sha256 (index digest), bump tay cả hai. Không chạy action/binary bên thứ ba trong job giữ token ghi (promote tách job verify).
+
+## agent
+
+- 2026-11-29 [gotcha] Session mở ở repo app không nạp guard.mjs và bị deny gh pr create: việc platform làm từ session mở tại D:/ngx-platform.
 
 ## argocd
 
@@ -17,6 +22,7 @@
 ## ci
 
 - 2026-11-26 [gotcha] Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF.
+- 2026-11-29 [note] main bắt 4 check của ci.yml (chỉ nhận app GitHub Actions, id 15368) + enforce_admins. promote.yml gọi ci.yml bằng workflow_dispatch trên promote/<tag>, chờ xanh mới merge. Đổi tên job CI thì đổi cả branch protection.
 - 2026-11-29 [note] Promote verify ca SLSA provenance (gh attestation verify --source-digest SHA). Commit app chi doi .github build ra cung digest nho cache; attestation moi van gan vao digest cu nen verify van khop SHA moi.
 
 ## github

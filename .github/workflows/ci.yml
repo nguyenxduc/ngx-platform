@@ -1,14 +1,20 @@
 # Kiem tra moi thay doi cua repo platform truoc khi ArgoCD sync no.
+# Ten 4 job duoi day la required status checks cua main (branch protection): doi ten job
+# thi phai doi ca protection, khong thi moi PR ket o "Expected".
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  # promote.yml goi tren nhanh promote/<tag>: PR/push bang GITHUB_TOKEN khong kich hoat
+  # workflow, ma main chi cho merge khi 4 check o day xanh.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Image cong cu pin tag@digest (tag co the bi tro sang image khac). Bump tay ca hai.
 jobs:
   harness:
     name: Harness tests
@@ -33,18 +39,21 @@ jobs:
         run: |
           mkdir -p out
           kustomize build apps/shop > out/shop.yaml
-          docker run --rm -v "$PWD:/w" -w /w ghcr.io/yannh/kubeconform:v0.7.0 \
+          docker run --rm -v "$PWD:/w" -w /w \
+            ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c \
             -strict -summary -ignore-missing-schemas out/shop.yaml
       - name: Trivy config (chan HIGH/CRITICAL)
         run: >
-          docker run --rm -v "$PWD:/src" aquasec/trivy:0.76.2 config --quiet
-          --severity HIGH,CRITICAL --exit-code 1 /src/apps
+          docker run --rm -v "$PWD:/src"
+          aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+          config --quiet --severity HIGH,CRITICAL --exit-code 1 /src/apps
       # Chay policy Kyverno cua cluster tren manifest da render: manifest bi admission tu choi
       # phai do o PR, khong phai luc ArgoCD sync. verify-shop-images can goi registry nen
       # chi kiem o cluster.
       - name: Kyverno policies (shift-left)
         run: >
-          docker run --rm -v "$PWD:/w" -w /w ghcr.io/kyverno/kyverno-cli:v1.20.0
+          docker run --rm -v "$PWD:/w" -w /w
+          ghcr.io/kyverno/kyverno-cli:v1.20.0@sha256:bd2b8b7c9d550ecf04e0bacaf351adce2f82ce67fd3f291075edcee7f8ab4ab4
           apply policies/pod-hygiene.yaml policies/restrict-registries.yaml --resource out/shop.yaml
 
   workflows:
@@ -55,7 +64,8 @@ jobs:
         with:
           persist-credentials: false
       - run: >
-          docker run --rm -v "$PWD:/src" ghcr.io/zizmorcore/zizmor:1.32.0
+          docker run --rm -v "$PWD:/src"
+          ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
           --offline --min-severity medium /src/.github/workflows
 
   secrets:
@@ -67,5 +77,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: >
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git /repo --no-banner --redact --config /repo/.gitleaks.toml

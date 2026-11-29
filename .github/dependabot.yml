@@ -1,0 +1,15 @@
+# Bump action (pin commit SHA) hang tuan. PR cua Dependabot kich hoat ci.yml nhu PR thuong
+# va qua Apply Gate nhu moi thay doi khac. Cooldown 7 ngay: khong lay ban vua phat hanh
+# (ban moi la noi supply-chain attack hay xuat hien nhat).
+# Image cong cu goi bang `docker run` (pin tag@digest) KHONG duoc theo doi, bump tay.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

@@ -11,13 +11,13 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
 | Log tập trung (Loki + Alloy, datasource trong Grafana) | ✅ |
-| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate qua PR (branch protection `main`) | ✅ |
+| RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate (branch protection `main`: PR + 4 check CI bắt buộc, áp cả admin) | ✅ |
 
 ## Vòng kiểm soát agent
 
-1. **Endpoint**: hook `PreToolUse` chặn lệnh ghi vào cluster, IaC và lịch sử Git ([.claude/hooks/guard.mjs](.claude/hooks/guard.mjs)). Sau này thêm RBAC read-only `agent-ro` để API server tự từ chối.
+1. **Endpoint**: hook `PreToolUse` chặn lệnh ghi vào cluster, IaC, lịch sử Git và lệnh tự gỡ Apply Gate (`gh pr merge --admin`, sửa branch protection) ([.claude/hooks/guard.mjs](.claude/hooks/guard.mjs)). Hook chỉ là lưới sớm. Ranh giới thật phía cluster là RBAC read-only `agent-ro` (API server tự từ chối). Phía Git, branch protection chỉ bảo đảm commit merge đã qua CI của chính PR đó; chưa phải ranh giới với agent, vì agent đang dùng token owner (admin) và PR tự mang CI/policy của nó (điều kiện để thành ranh giới: [CLAUDE.md](CLAUDE.md)).
 2. **Nội dung không tin cậy**: log, alert, comment chỉ là bằng chứng.
-3. **Apply Gate**: đường ghi duy nhất là PR; agent tự merge khi CI xanh và `security-auditor` không BLOCK.
+3. **Apply Gate**: đường ghi duy nhất là PR. GitHub bắt 4 check của [ci.yml](.github/workflows/ci.yml) xanh trước khi merge (required status checks, chỉ nhận check từ GitHub Actions, áp cả admin); agent merge khi xanh và `security-auditor` không BLOCK.
 4. **Prompt contract**: yêu cầu ngắn → goal/scope/done, kiểm fact trước khi làm ([.claude/skills/contract](.claude/skills/contract/SKILL.md)).
 
 ## Kiến trúc cluster
@@ -53,10 +53,10 @@ flowchart LR
   plat -->|ArgoCD sync| k3d["k3d"]
 ```
 
-- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, `gh attestation verify` SLSA provenance (digest do đúng workflow đó build từ đúng commit), rồi mới bump tag và pin digest. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image; nó cũng đi qua PR (branch `promote/<tag>`, tự merge) vì `main` có branch protection.
+- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, `gh attestation verify` SLSA provenance (digest do đúng workflow đó build từ đúng commit), rồi mới bump tag và pin digest. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image; nó cũng qua Apply Gate: mở PR `promote/<tag>`, gọi `ci.yml` bằng workflow_dispatch (PR/push bằng `GITHUB_TOKEN` không kích hoạt CI), chờ xanh rồi mới merge đúng commit đã verify. Hai job: `verify` chạy cosign (công cụ bên thứ ba) và không giữ token ghi; `promote` giữ token ghi, chỉ dùng git/gh/yq có sẵn trên runner, tự tính lại SHA, verify lại provenance (khớp đúng danh tính ký) và từ chối mọi thay đổi ngoài `.images`. Workflow chỉ chạy từ `main`.
 - Cron `17 * * * *` của GitHub không đúng giờ: thực tế khoảng 8–9 giờ mới chạy một lần. Cần lên cluster ngay thì chạy tay `gh workflow run promote.yml`.
 - [ci.yml](.github/workflows/ci.yml) chặn manifest hỏng: test harness, `kustomize build` + kubeconform, trivy config (HIGH/CRITICAL), Kyverno CLI chạy `pod-hygiene` + `restrict-registries` trên manifest đã render (shift-left: lỗi admission hiện ở PR, không đợi ArgoCD sync), zizmor quét workflow, gitleaks.
-- Action pin theo commit SHA, công cụ chạy từ image pin version. Repo app có Dependabot (npm, action, base image, cooldown 7 ngày); image công cụ trong `docker run` vẫn bump tay.
+- Action pin theo commit SHA; image công cụ trong `docker run` pin `tag@sha256` (bump tay, đổi cả hai). Dependabot (cooldown 7 ngày) bump action ở cả hai repo; repo app thêm npm và base image (Node major nâng tay cùng `node-version` của CI).
 - Lần promote đầu đổi image từ registry local sang GHCR. Package GHCR phải public (hoặc thêm imagePullSecret) để cluster kéo được.
 
 ## Policy trong cluster (Kyverno)
@@ -84,12 +84,10 @@ Cần Docker Desktop, `k3d`, `kubectl`, `gh` (đã đăng nhập).
 
 ```sh
 GEMINI_API_KEY=... ./scripts/bootstrap.sh    # key tuỳ chọn; thiếu thì AI tắt
-
-# build + push image từ repo app (tag = short SHA)
-cd ../ngx-e-commerce && SHA=$(git rev-parse --short HEAD)
-docker build -t localhost:5001/shop-api:$SHA backend  && docker push localhost:5001/shop-api:$SHA
-docker build -t localhost:5001/shop-web:$SHA frontend && docker push localhost:5001/shop-web:$SHA
-# sửa newTag trong apps/shop/kustomization.yaml, commit, push -> ArgoCD sync
+# ArgoCD kéo image GHCR theo digest đã pin trong apps/shop/kustomization.yaml
+# (Kyverno chặn image ngoài GHCR hoặc không ký, nên không build image local nữa).
+# Lấy bản build xanh mới nhất của repo app (verify chữ ký + provenance, qua PR + CI):
+gh workflow run promote.yml
 ```
 
 Kubeconfig chỉ đọc cho agent (token `agent-ro` hạn 7 ngày, ghi ra `~/.ngx-platform/agent-ro.kubeconfig`; `.claude/settings.local.json` đặt `env.KUBECONFIG` trỏ vào đó):
