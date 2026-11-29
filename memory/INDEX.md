@@ -17,6 +17,7 @@
 ## ci
 
 - 2026-11-26 [gotcha] Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF.
+- 2026-11-29 [note] Promote verify ca SLSA provenance (gh attestation verify --source-digest SHA). Commit app chi doi .github build ra cung digest nho cache; attestation moi van gan vao digest cu nen verify van khop SHA moi.
 
 ## github
 
@@ -33,6 +34,10 @@
 
 - 2026-11-26 [gotcha] Image local: push localhost:5001/<ten>:<tag>, manifest dung registry.localhost:5001/<ten>:<tag> (mirror trong registries.yaml cua k3s).
 - 2026-11-26 [gotcha] Windows: k3d mac dinh ghi kubeconfig tro host.docker.internal (IP LAN) va timeout; dat kubeAPI.hostIP 127.0.0.1 trong k3d/cluster.yaml.
+
+## k8s
+
+- 2026-11-29 [gotcha] Session Claude mo tu ngx-e-commerce khong co guard.mjs va dung kubeconfig admin (da exec/doc ConfigMap ma khong bi chan). Da dat env.KUBECONFIG agent-ro trong .claude/settings.local.json cua repo app; ap dung tu session sau.
 
 ## kyverno
 

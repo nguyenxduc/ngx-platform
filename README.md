@@ -6,7 +6,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 
 | Phần | Trạng thái |
 |---|---|
-| Harness agent: hook chặn lệnh ghi, memory, prompt contract, 2 subagent | ✅ |
+| Harness agent: hook chặn lệnh ghi, memory, prompt contract, 4 subagent | ✅ |
 | k3d + ArgoCD (app-of-apps, tự quản lý) + deploy shop | ✅ |
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
@@ -38,7 +38,7 @@ flowchart LR
   traefik -->|/api, /socket.io| api
 ```
 
-- Image build từ repo ngx-e-commerce, push vào registry local `localhost:5001`, pod kéo `registry.localhost:5001/shop-{api,web}:<sha>`. Tag nằm ở [apps/shop/kustomization.yaml](apps/shop/kustomization.yaml).
+- Image build bởi pipeline DevSecOps của repo app, nằm trên GHCR `ghcr.io/nguyenxduc/electric-ecommerce-{api,web}:<sha>@<digest>`. Tag + digest nằm ở [apps/shop/kustomization.yaml](apps/shop/kustomization.yaml), do promote.yml bump.
 - Secret (`shop-secrets`, credential repo) do [scripts/bootstrap.sh](scripts/bootstrap.sh) sinh ngẫu nhiên, không nằm trong Git.
 - Mọi container: non-root, `readOnlyRootFilesystem`, drop ALL capabilities, seccomp `RuntimeDefault`; namespace bật Pod Security `restricted` nên manifest vi phạm bị API server từ chối.
 
@@ -46,17 +46,17 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  pr["push / PR<br/>ngx-e-commerce"] --> gates["gitleaks · semgrep · trivy fs<br/>hadolint · trivy config · test"]
+  pr["push / PR<br/>ngx-e-commerce"] --> gates["gitleaks · semgrep · trivy fs<br/>hadolint · trivy config · zizmor<br/>test · DAST (ZAP baseline)"]
   gates --> img["build → trivy image<br/>→ SBOM CycloneDX"]
-  img -->|main| ghcr[("GHCR<br/>ký cosign keyless<br/>+ attest SBOM")]
-  ghcr -.->|"promote.yml (mỗi giờ / tay):<br/>cosign verify rồi bump tag"| plat[("ngx-platform<br/>apps/shop")]
+  img -->|main| ghcr[("GHCR<br/>ký cosign keyless<br/>+ attest SBOM + SLSA provenance")]
+  ghcr -.->|"promote.yml (mỗi giờ / tay):<br/>cosign verify + provenance verify<br/>rồi bump digest"| plat[("ngx-platform<br/>apps/shop")]
   plat -->|ArgoCD sync| k3d["k3d"]
 ```
 
-- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, rồi mới bump tag. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image; nó cũng đi qua PR (branch `promote/<tag>`, tự merge) vì `main` có branch protection.
+- Repo app **không có token ghi** vào repo này. [promote.yml](.github/workflows/promote.yml) tự kéo: tìm bản build xanh mới nhất trên `main`, `cosign verify` đúng danh tính `devsecops.yml@refs/heads/main`, `gh attestation verify` SLSA provenance (digest do đúng workflow đó build từ đúng commit), rồi mới bump tag và pin digest. Đây là đường ghi tự động duy nhất vào `main` và chỉ đổi tag image; nó cũng đi qua PR (branch `promote/<tag>`, tự merge) vì `main` có branch protection.
 - Cron `17 * * * *` của GitHub không đúng giờ: thực tế khoảng 8–9 giờ mới chạy một lần. Cần lên cluster ngay thì chạy tay `gh workflow run promote.yml`.
-- [ci.yml](.github/workflows/ci.yml) chặn manifest hỏng: test harness, `kustomize build` + kubeconform, trivy config (HIGH/CRITICAL), gitleaks.
-- Action pin theo commit SHA, công cụ chạy từ image pin version.
+- [ci.yml](.github/workflows/ci.yml) chặn manifest hỏng: test harness, `kustomize build` + kubeconform, trivy config (HIGH/CRITICAL), Kyverno CLI chạy `pod-hygiene` + `restrict-registries` trên manifest đã render (shift-left: lỗi admission hiện ở PR, không đợi ArgoCD sync), zizmor quét workflow, gitleaks.
+- Action pin theo commit SHA, công cụ chạy từ image pin version. Repo app có Dependabot (npm, action, base image, cooldown 7 ngày); image công cụ trong `docker run` vẫn bump tay.
 - Lần promote đầu đổi image từ registry local sang GHCR. Package GHCR phải public (hoặc thêm imagePullSecret) để cluster kéo được.
 
 ## Policy trong cluster (Kyverno)
@@ -118,7 +118,7 @@ scripts/agent-kubeconfig.sh  làm mới kubeconfig agent-ro (người chạy / T
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi
-  agents/              security-auditor, ci-investigator
+  agents/              security-auditor, ci-investigator, k8s-investigator, verifier
   skills/contract/     prompt contract
 memory/
   log.jsonl            bài học, chỉ append

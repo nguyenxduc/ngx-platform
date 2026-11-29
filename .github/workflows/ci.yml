@@ -39,6 +39,24 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/src" aquasec/trivy:0.76.2 config --quiet
           --severity HIGH,CRITICAL --exit-code 1 /src/apps
+      # Chay policy Kyverno cua cluster tren manifest da render: manifest bi admission tu choi
+      # phai do o PR, khong phai luc ArgoCD sync. verify-shop-images can goi registry nen
+      # chi kiem o cluster.
+      - name: Kyverno policies (shift-left)
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/kyverno/kyverno-cli:v1.20.0
+          apply policies/pod-hygiene.yaml policies/restrict-registries.yaml --resource out/shop.yaml
+
+  workflows:
+    name: Workflow audit (zizmor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >
+          docker run --rm -v "$PWD:/src" ghcr.io/zizmorcore/zizmor:1.32.0
+          --offline --min-severity medium /src/.github/workflows
 
   secrets:
     name: Secret scan

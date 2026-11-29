@@ -35,6 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # token chi nap o buoc push (gh auth setup-git)
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Tim ban build xanh
@@ -55,7 +57,9 @@ jobs:
       # Verify roi pin DIGEST da verify (khong pin tag): tag co the bi tro sang image
       # khac sau luc verify, digest thi khong. --certificate-github-workflow-sha chan
       # viec gan lai tag cho mot image cu cung duoc ky tren main (downgrade).
-      - name: Verify chu ky cosign + pin digest
+      - name: Verify chu ky cosign + provenance + pin digest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           f=apps/shop/kustomization.yaml
           for img in api web; do
@@ -68,6 +72,12 @@ jobs:
               | jq -r '.[0].critical.image."docker-manifest-digest"')
             [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Khong lay duoc digest $img"; exit 1; }
             echo "$img:$TAG chu ky hop le ($DIGEST)"
+            # SLSA provenance: digest nay do devsecops.yml tren main build tu dung commit SHA.
+            gh attestation verify "oci://$IMAGE_PREFIX-$img@$DIGEST" --repo "$APP_REPO" \
+              --signer-workflow "$APP_REPO/.github/workflows/devsecops.yml" \
+              --source-ref refs/heads/main --source-digest "$SHA" \
+              --predicate-type https://slsa.dev/provenance/v1 > /dev/null
+            echo "$img:$TAG provenance hop le"
             NAME="$IMAGE_PREFIX-$img" DIGEST="$DIGEST" yq -i \
               '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG) | .digest = strenv(DIGEST))' "$f"
           done
@@ -91,6 +101,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
           git commit -am "chore(shop): promote images to $TAG"
+          gh auth setup-git
           git push --force origin "$BRANCH"
           HEAD_SHA=$(git rev-parse HEAD)
           # Chay lai cung SHA: PR cu (base main) con mo thi dung lai
