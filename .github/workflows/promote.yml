@@ -18,6 +18,8 @@ on:
 
 permissions:
   contents: write
+  # main co branch protection (Apply Gate): moi thay doi phai qua PR, ke ca promote.
+  pull-requests: write
 
 concurrency:
   group: promote
@@ -77,11 +79,27 @@ jobs:
           docker run --rm -v /tmp:/w ghcr.io/yannh/kubeconform:v0.7.0 \
             -strict -summary -ignore-missing-schemas /w/shop.yaml
 
-      - name: Commit
+      # Push thang main bi branch protection chan (GH006). Di qua PR roi tu merge:
+      # protection chi bat buoc PR (0 duyet, khong bat check), manifest da kiem o tren.
+      - name: Mo PR va merge
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet; then echo "Da o $TAG, khong doi."; exit 0; fi
+          BRANCH="promote/$TAG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
           git commit -am "chore(shop): promote images to $TAG"
-          git pull --rebase
-          git push
+          git push --force origin "$BRANCH"
+          HEAD_SHA=$(git rev-parse HEAD)
+          # Chay lai cung SHA: PR cu (base main) con mo thi dung lai
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$PR" ]; then
+            PR=$(gh pr create --base main --head "$BRANCH" \
+              --title "chore(shop): promote images to $TAG" \
+              --body "Promote tu dong: cosign verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin, kubeconform xanh." \
+              | grep -oE '[0-9]+$')
+          fi
+          # Chi merge dung commit vua verify: ai day them commit vao nhanh thi merge that bai
+          gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"
