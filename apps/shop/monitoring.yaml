@@ -61,3 +61,31 @@ spec:
             severity: warning
           annotations:
             summary: "Pod {{ $labels.pod }} restart {{ $value }} lan trong 15 phut"
+    # Backup va hook deploy hong thi khong ai thay neu khong co alert (kube-state-metrics).
+    - name: shop.ops
+      rules:
+        - alert: ShopBackupStale
+          # Lich 02:30 hang ngay: qua 26h khong co lan thanh cong. Metric last_successful_time chi
+          # co sau lan thanh cong dau, nen nhanh thu hai bat CronJob da tao >26h ma chua lan nao xong.
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="shop", cronjob="pg-backup"} > 26 * 3600)
+            or
+            (time() - kube_cronjob_created{namespace="shop", cronjob="pg-backup"} > 26 * 3600
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="shop", cronjob="pg-backup"})
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Backup Postgres shop qua 26h chua thanh cong (xem Job pg-backup, PVC pg-backups; CronJob bi suspend cung bao)"
+        - alert: ShopDeployHookFailed
+          # migrate (Sync), seed/smoke (PostSync) that bai: ban moi chua len hoac len ma web/api hong.
+          # Job tao lai moi lan sync: alert tat khi sync sau xanh. migrate loi thi Job smoke cu (cua
+          # lan truoc) khong bi tao lai, co the bao kem den lan sync xanh sau.
+          expr: max by (namespace, job_name) (kube_job_failed{namespace="shop", job_name=~"migrate|seed|smoke", condition="true"}) == 1
+          for: 1m
+          # ArgoCD retry xoa roi tao lai Job: giu alert de khong bat/tat lien tuc trong mot su co.
+          keep_firing_for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Job {{ $labels.job_name }} cua lan sync shop that bai (xem ArgoCD va log Job)"

@@ -84,7 +84,7 @@ Pod Security `restricted` (non-root, drop ALL, seccomp) do chính Kubernetes th�
 ## Quan sát
 
 - API xuất `/metrics` (prom-client): histogram `http_request_duration_seconds{method,route,status}`; route là mẫu route đã giới hạn số lượng. `/metrics` không đi qua ingress.
-- [apps/shop/monitoring.yaml](apps/shop/monitoring.yaml): ServiceMonitor, recording rule (rate, tỷ lệ 5xx, p95) và alert `ShopApiDown`, `ShopHighErrorRate` (>5%), `ShopHighLatencyP95` (>1s), `ShopPodRestarting`.
+- [apps/shop/monitoring.yaml](apps/shop/monitoring.yaml): ServiceMonitor, recording rule (rate, tỷ lệ 5xx, p95) và alert `ShopApiDown`, `ShopHighErrorRate` (>5%), `ShopHighLatencyP95` (>1s), `ShopPodRestarting`; nhóm `shop.ops`: `ShopBackupStale` (26h không có backup thành công, kể cả CronJob chưa từng chạy xong), `ShopDeployHookFailed` (Job migrate/seed/smoke của lần sync thất bại, giữ 10 phút qua các lần ArgoCD retry). `npm test` chạy `promtool test rules` qua docker ([kịch bản](tests/shop-alerts.promtool.yaml)); máy không có docker thì bỏ qua, CI luôn chạy.
 - Dashboard: [apps/shop/dashboards/shop-slo.json](apps/shop/dashboards/shop-slo.json).
 - Log: Alloy (1 Deployment, `loki.source.kubernetes` qua k8s API) gửi log pod vào Loki (single binary, filesystem 5Gi, giữ 72h). Grafana có datasource `Loki`; truy vấn ví dụ `{namespace="shop", service_name="api"}` (Loki đặt `service_name` từ label `app`).
 
