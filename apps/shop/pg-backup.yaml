@@ -1,0 +1,97 @@
+# Backup logic Postgres hang dem: pg_dump -Fc vao PVC pg-backups, giu 7 ban moi nhat.
+# Chong mat du lieu do migration hong hay xoa nham. KHONG chong mat cluster: PVC nam
+# cung node (local-path). Restore: scripts/pg-restore.sh (nguoi chay).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-backups
+  annotations:
+    # Go manifest khoi Git (prune) hay xoa Application deu khong duoc xoa cac ban backup.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # local-path bind khi CronJob chay lan dau (02:30); argocd-cm coi Pending la Healthy nho annotation nay.
+    ngx-platform/wait-for-first-consumer: "true"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-backup
+spec:
+  schedule: "30 2 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app: pg-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pg-backup
+              # Cung ban voi server (pg15): pg_dump moi hon server thi duoc, cu hon thi khong.
+              # Pin digest: pod nay cam password superuser, tag pg15 troi. Bump tay (ca pg-restore.sh),
+              # giu ban >= 15.14: psql \restrict chan meta-command trong dump khi restore.
+              image: pgvector/pgvector:pg15@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  # Dump chua du lieu khach hang + hash mat khau: chi uid 999 doc duoc.
+                  umask 077
+                  # Pod moi: kube-router can ~1s moi mo NetworkPolicy toi postgres.
+                  for i in $(seq 1 30); do pg_isready -h postgres -q -t 2 && break; sleep 1; done
+                  # Chi xoa .part cu (job loi); .part moi co the cua job chay tay song song.
+                  find /backups -name '*.part' -mmin +60 -delete
+                  # Xoa bot TRUOC khi dump (giu 6, them ban moi = 7): PVC day thi lan sau van dump duoc.
+                  ls -1t /backups/ecommerce-*.dump 2>/dev/null | tail -n +7 | xargs -r rm -f
+                  f="/backups/ecommerce-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  pg_dump -h postgres -U postgres -d ecommerce -Fc -f "$f.part"
+                  mv "$f.part" "$f"
+                  ls -lh /backups
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: shop-secrets
+                      key: POSTGRES_PASSWORD
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: pg-backups
+            - name: tmp
+              emptyDir: {}

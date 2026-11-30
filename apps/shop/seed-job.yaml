@@ -13,8 +13,12 @@ spec:
   backoffLimit: 3
   activeDeadlineSeconds: 600
   template:
+    metadata:
+      labels:
+        app: seed # NetworkPolicy: duoc noi postgres
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false # app khong goi Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,6 +31,11 @@ spec:
             - sh
             - -c
             - |
+              # Pod moi: kube-router can ~1s moi mo NetworkPolicy toi postgres; Prisma khong tu thu lai.
+              for i in $(seq 1 30); do
+                node -e 'require("net").connect(5432, "postgres").on("connect", () => process.exit(0)).on("error", () => process.exit(1))' && break
+                sleep 1
+              done
               node --input-type=module -e 'import { prisma } from "./lib/db.js"; const n = await prisma.user.count(); await prisma.$disconnect(); process.exit(n ? 3 : 0)'
               rc=$?
               if [ "$rc" = 3 ]; then echo "DB da co du lieu, bo qua seed"; exit 0; fi
