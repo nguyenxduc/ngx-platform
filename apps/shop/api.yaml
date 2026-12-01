@@ -45,6 +45,14 @@ spec:
                 name: shop-config
             - secretRef:
                 name: shop-secrets
+          # env de len envFrom: api noi DB bang role shop_app (chi DML, Job migrate tao), khong
+          # bang superuser; mat khau superuser de rong de pod bi chiem cung khong lay duoc.
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: shop-secrets, key: APP_DATABASE_URL }
+            - name: POSTGRES_PASSWORD
+              value: ""
           readinessProbe:
             httpGet:
               path: /readyz

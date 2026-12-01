@@ -67,8 +67,23 @@ GEMINI_API_KEY=${GEMINI_API_KEY:-}
 ENV
   )
 fi
+# Role DB rieng cho api/worker (shop_app, chi DML, Job migrate tao): file tu ban cu thi bo sung.
+if ! grep -q '^APP_DB_PASSWORD=' "$ENV_FILE"; then
+  APP_PASS="$(openssl rand -hex 24)"
+  printf 'APP_DB_PASSWORD=%s\nAPP_DATABASE_URL=postgresql://shop_app:%s@postgres:5432/ecommerce?schema=public\n' \
+    "$APP_PASS" "$APP_PASS" >> "$ENV_FILE"
+fi
 if ! kubectl -n shop get secret shop-secrets >/dev/null 2>&1; then
   kubectl -n shop create secret generic shop-secrets --from-env-file="$ENV_FILE"
+elif [ -z "$(kubectl -n shop get secret shop-secrets -o jsonpath='{.data.APP_DB_PASSWORD}')" ]; then
+  # Secret co tu truoc: chi them 2 key APP_*, khong dung toi key khac (GEMINI_API_KEY co the da
+  # sua tay). Patch qua file 0600, khong dua secret vao tham so lenh.
+  PATCH="$(mktemp)"
+  trap 'rm -f "$PATCH"' EXIT
+  printf '{"stringData":{"APP_DB_PASSWORD":"%s","APP_DATABASE_URL":"%s"}}\n' \
+    "$(sed -n 's/^APP_DB_PASSWORD=//p' "$ENV_FILE")" "$(sed -n 's/^APP_DATABASE_URL=//p' "$ENV_FILE")" > "$PATCH"
+  kubectl -n shop patch secret shop-secrets --type merge --patch-file "$PATCH" >/dev/null
+  echo "Da them APP_DB_PASSWORD, APP_DATABASE_URL vao shop-secrets"
 fi
 
 echo "==> admin Grafana (mat khau ngau nhien, khong nam trong Git)"

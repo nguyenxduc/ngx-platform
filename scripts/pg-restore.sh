@@ -79,3 +79,7 @@ for _ in $(seq 1 $((${RESTORE_TIMEOUT_MIN:-30} * 12))); do
 done
 kubectl -n "$NS" logs "$POD" || true
 [ "$phase" = Succeeded ] || { echo "Pod ket thuc o trang thai '$phase'" >&2; exit 1; }
+if [ -n "$FILE" ]; then
+  # Ban dump truoc khi co role shop_app khong mang quyen cua no: api/worker bi "permission denied".
+  echo "Xong. Sync lai app shop trong ArgoCD: hook migrate cap lai quyen cho role shop_app."
+fi
