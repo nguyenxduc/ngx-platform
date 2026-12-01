@@ -1,25 +1,24 @@
 # Promote image tu ngx-e-commerce (repo GitHub nguyenxduc/electric-ecommerce) vao cluster theo kieu KEO (pull):
 # repo app khong giu token ghi nao vao repo nay. Workflow nay tu tim ban build xanh
-# moi nhat tren main, VERIFY chu ky cosign (dung danh tinh workflow DevSecOps tren main),
-# roi moi bump tag trong apps/shop/kustomization.yaml. ArgoCD sync tu Git.
+# moi nhat tren main, VERIFY chu ky cosign + SLSA provenance (dung danh tinh workflow
+# DevSecOps tren main), roi moi bump tag trong apps/shop/kustomization.yaml. ArgoCD sync tu Git.
 #
-# Day la duong ghi tu dong DUY NHAT vao main va chi doi tag image; moi thay doi khac
-# di qua PR.
+# Day la duong ghi tu dong DUY NHAT vao main va chi doi tag image. No qua cung Apply Gate
+# voi moi thay doi khac: PR + 4 check CI bat buoc xanh (branch protection).
+# Hai job: `verify` chay cong cu ben thu ba (cosign) va khong giu token ghi; `promote` giu
+# token ghi, chi chay cong cu co san tren runner (git, gh, yq) va tu verify lai provenance.
 name: Promote images
 
 on:
   schedule:
-    - cron: "17 * * * *" # moi gio (repo private: tiet kiem phut Actions)
+    - cron: "17 * * * *" # moi gio (GitHub hay tre nhieu gio; can ngay thi chay tay)
   workflow_dispatch:
     inputs:
       sha:
         description: "Commit SHA cua ngx-e-commerce (bo trong = ban build xanh moi nhat tren main)"
         required: false
 
-permissions:
-  contents: write
-  # main co branch protection (Apply Gate): moi thay doi phai qua PR, ke ca promote.
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: promote
@@ -31,13 +30,23 @@ env:
   SIGNER: https://github.com/nguyenxduc/electric-ecommerce/.github/workflows/devsecops.yml@refs/heads/main
 
 jobs:
-  promote:
+  verify:
+    name: Verify chu ky
+    # Chi tu main: buoc "chi doi .images" so voi nhanh dang chay, chay tu nhanh khac la dua ca nhanh do vao main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # chi doc API cong khai cua repo app, khong checkout
+    outputs:
+      sha: ${{ steps.find.outputs.sha }}
+      api: ${{ steps.cosign.outputs.api }}
+      web: ${{ steps.cosign.outputs.web }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Tim ban build xanh
+      - id: find
+        name: Tim ban build xanh
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_SHA: ${{ inputs.sha }}
@@ -49,39 +58,94 @@ jobs:
           fi
           # SHA day du: cosign doi chieu voi commit ghi trong chung chi ky.
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Can SHA day du 40 ky tu, nhan: '$SHA'"; exit 1; }
-          echo "SHA=$SHA" >> "$GITHUB_ENV"
-          echo "TAG=${SHA::7}" >> "$GITHUB_ENV"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
-      # Verify roi pin DIGEST da verify (khong pin tag): tag co the bi tro sang image
-      # khac sau luc verify, digest thi khong. --certificate-github-workflow-sha chan
-      # viec gan lai tag cho mot image cu cung duoc ky tren main (downgrade).
-      - name: Verify chu ky cosign + pin digest
+      # Lay digest tu chu ky, khong pin tag: tag co the bi tro sang image khac sau luc verify,
+      # digest thi khong. --certificate-github-workflow-sha chan viec gan lai tag cho mot
+      # image cu cung duoc ky tren main (downgrade).
+      - id: cosign
+        name: Verify chu ky cosign
+        env:
+          SHA: ${{ steps.find.outputs.sha }}
         run: |
-          f=apps/shop/kustomization.yaml
           for img in api web; do
-            yq -e '.images[] | select(.name == "shop-'"$img"'")' "$f" > /dev/null \
-              || { echo "Khong thay image shop-$img trong $f"; exit 1; }
-            DIGEST=$(cosign verify "$IMAGE_PREFIX-$img:$TAG" \
+            DIGEST=$(cosign verify "$IMAGE_PREFIX-$img:${SHA::7}" \
               --certificate-identity "$SIGNER" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               --certificate-github-workflow-sha "$SHA" \
               | jq -r '.[0].critical.image."docker-manifest-digest"')
             [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Khong lay duoc digest $img"; exit 1; }
-            echo "$img:$TAG chu ky hop le ($DIGEST)"
-            NAME="$IMAGE_PREFIX-$img" DIGEST="$DIGEST" yq -i \
-              '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG) | .digest = strenv(DIGEST))' "$f"
+            echo "$img:${SHA::7} chu ky hop le ($DIGEST)"
+            echo "$img=$DIGEST" >> "$GITHUB_OUTPUT"
           done
 
-      # Push bang GITHUB_TOKEN khong kich hoat ci.yml, nen tu kiem manifest o day.
-      - name: Kiem manifest truoc khi ghi
-        run: |
-          kustomize build apps/shop > /tmp/shop.yaml
-          docker run --rm -v /tmp:/w ghcr.io/yannh/kubeconform:v0.7.0 \
-            -strict -summary -ignore-missing-schemas /w/shop.yaml
+  promote:
+    name: Promote qua PR
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # gh run watch giu concurrency group: CI ket trong hang doi qua lau thi bo, lan sau chay lai.
+    timeout-minutes: 30
+    permissions:
+      contents: write # push nhanh promote/<tag>, merge PR
+      # main co branch protection (Apply Gate): moi thay doi phai qua PR, ke ca promote.
+      pull-requests: write
+      # Goi ci.yml tren nhanh promote (workflow_dispatch) va doi ket qua.
+      actions: write
+      checks: read # gh run watch doc annotation cua check run
+    env:
+      SHA: ${{ needs.verify.outputs.sha }}
+      DIGEST_API: ${{ needs.verify.outputs.api }}
+      DIGEST_WEB: ${{ needs.verify.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # token chi nap o buoc push (gh auth setup-git)
 
-      # Push thang main bi branch protection chan (GH006). Di qua PR roi tu merge:
-      # protection chi bat buoc PR (0 duyet, khong bat check), manifest da kiem o tren.
-      - name: Mo PR va merge
+      # Khong tin mu output cua job verify: kiem lai dinh dang va SLSA provenance bang gh
+      # (digest do devsecops.yml tren main build tu dung commit SHA).
+      - name: Verify provenance + pin digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA sai dinh dang: '$SHA'"; exit 1; }
+          # Tu tinh lai SHA: job verify bi chiem co the tra SHA cu (cung ky tren main) de ha cap.
+          # Build moi vua xanh giua hai job thi lan nay that bai, lan sau lay ban moi.
+          EXPECTED="$INPUT_SHA"
+          if [ -z "$EXPECTED" ]; then
+            EXPECTED=$(gh api "repos/$APP_REPO/actions/workflows/devsecops.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha')
+          fi
+          [ "$SHA" = "$EXPECTED" ] || { echo "SHA tu job verify ($SHA) khac SHA tinh lai ($EXPECTED)"; exit 1; }
+          TAG=${SHA::7}
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          f=apps/shop/kustomization.yaml
+          for img in api web; do
+            if [ "$img" = api ]; then DIGEST="$DIGEST_API"; else DIGEST="$DIGEST_WEB"; fi
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Digest $img sai dinh dang"; exit 1; }
+            yq -e '.images[] | select(.name == "shop-'"$img"'")' "$f" > /dev/null \
+              || { echo "Khong thay image shop-$img trong $f"; exit 1; }
+            # --cert-identity khop dung danh tinh ky (--signer-workflow chi khop tien to).
+            gh attestation verify "oci://$IMAGE_PREFIX-$img@$DIGEST" --repo "$APP_REPO" \
+              --cert-identity "$SIGNER" --deny-self-hosted-runners \
+              --source-ref refs/heads/main --source-digest "$SHA" \
+              --predicate-type https://slsa.dev/provenance/v1 > /dev/null
+            echo "$img:$TAG provenance hop le"
+            NAME="$IMAGE_PREFIX-$img" DIGEST="$DIGEST" TAG="$TAG" yq -i \
+              '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG) | .digest = strenv(DIGEST))' "$f"
+          done
+          # Promote chi duoc doi .images cua kustomization (gan bien truoc de -e bat loi yq).
+          changed=$(git diff HEAD --name-only)
+          [ -z "$changed" ] || [ "$changed" = "$f" ] || { echo "Doi ngoai $f: $changed"; exit 1; }
+          base=$(git show "HEAD:$f" | yq 'del(.images)')
+          new=$(yq 'del(.images)' "$f")
+          [ "$base" = "$new" ] || { echo "Doi ngoai .images trong $f"; exit 1; }
+
+      # Push thang main bi branch protection chan (GH006): di qua PR. PR/push bang GITHUB_TOKEN
+      # khong kich hoat ci.yml, nen goi no bang workflow_dispatch tren nhanh promote; main chi
+      # cho merge khi 4 check cua ci.yml xanh tren dung commit (required status checks).
+      - name: Mo PR, chay CI, merge
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,15 +155,38 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
           git commit -am "chore(shop): promote images to $TAG"
+          gh auth setup-git
           git push --force origin "$BRANCH"
           HEAD_SHA=$(git rev-parse HEAD)
-          # Chay lai cung SHA: PR cu (base main) con mo thi dung lai
-          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          # PR promote tag cu con mo (vd CI do) thi dong: de lai la duong ha cap neu ai merge nham.
+          gh pr list --base main --state open --author app/github-actions --json number,headRefName,isCrossRepository \
+            --jq ".[] | select((.isCrossRepository | not) and (.headRefName | test(\"^promote/[0-9a-f]{7}\$\")) and .headRefName != \"$BRANCH\") | .number" \
+            | while read -r old; do gh pr close "$old" --delete-branch --comment "Thay bang $BRANCH"; done
+          # Chay lai cung SHA: PR cua nhanh nay con mo thi dung lai. Bo PR tu fork trung ten nhanh.
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))[0].number // empty')
           if [ -z "$PR" ]; then
             PR=$(gh pr create --base main --head "$BRANCH" \
               --title "chore(shop): promote images to $TAG" \
-              --body "Promote tu dong: cosign verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin, kubeconform xanh." \
+              --body "Promote tu dong: cosign + SLSA provenance verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin. CI chay qua workflow_dispatch." \
               | grep -oE '[0-9]+$')
           fi
-          # Chi merge dung commit vua verify: ai day them commit vao nhanh thi merge that bai
-          gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          gh workflow run ci.yml --ref "$BRANCH"
+          # Run vua tao mat vai giay moi hien trong API; loc theo SHA de khong bat nham run cu.
+          RUN=""
+          for _ in $(seq 1 24); do
+            sleep 5
+            RUN=$(gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch \
+              --json databaseId,headSha --jq "map(select(.headSha == \"$HEAD_SHA\"))[0].databaseId // empty" || true)
+            [ -n "$RUN" ] && break
+          done
+          [ -n "$RUN" ] || { echo "Khong thay run ci.yml cho $HEAD_SHA"; exit 1; }
+          gh run watch "$RUN" --exit-status --interval 10 > /dev/null \
+            || { echo "CI do: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+          # Chi merge dung commit vua verify (ai day them commit vao nhanh thi that bai). GitHub
+          # can vai giay de tinh lai trang thai merge sau khi check xong, nen thu lai vai lan.
+          for _ in 1 2 3 4 5; do
+            gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA" && exit 0
+            sleep 10
+          done
+          exit 1

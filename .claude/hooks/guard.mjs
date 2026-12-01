@@ -14,7 +14,27 @@ const RULES = [
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform ghi trạng thái bị cấm. Chỉ được plan; người chạy apply." },
   { re: /\bargocd\b[^\n]*\sapp\s+(delete|sync|set|rollback|patch)\b/, why: "argocd thao tác ghi bị cấm. Đổi qua Git, không qua CLI." },
   { re: /\b(bootstrap|agent-kubeconfig)\.sh\b/, why: "Script này dùng kubeconfig admin; người chạy, không phải agent." },
+  { re: /\bgh\b[^\n]*\bpr\s+merge\b[^\n]*\s--admin\b/, why: "gh pr merge --admin bỏ qua branch protection (Apply Gate). Chờ CI xanh rồi merge thường." },
+  { re: /\bgh\b[^\n]*\brepo\s+edit\b[^\n]*\s--(visibility|default-branch)\b/, why: "Không đổi visibility/default branch: repo private trên gói Free không còn branch protection." },
+  { re: /\bgh\b[^\n]*\bauth\s+token\b|\bgh\b[^\n]*\bauth\s+status\b[^\n]*\s(-t|--show-token)\b|\bgit\b[^\n]*\bcredential\s+fill\b/, why: "Không lấy token gh ra dùng ở tool khác: gọi gh trực tiếp để hook còn xét được lệnh." },
+  { re: /\bgh\b[^\n]*\brepo\s+rename\b/, why: "Không đổi tên repo: ArgoCD và Apply Gate trỏ theo tên, chỉ người đổi." },
 ];
+
+// Apply Gate nằm ở branch protection của GitHub: agent không tự sửa nó (REST, GraphQL, visibility,
+// đổi tên nhánh). Đọc thì được. Token gh của agent hiện là token owner (admin) nên đây vẫn chỉ là
+// lưới sớm; ranh giới thật là PAT không có quyền Administration.
+// shortcut: khớp cả chuỗi nằm trong commit message (chặn nhầm, viết lại câu); ưu tiên không lọt.
+const GH_API = /\bgh(?:\.exe)?\s+api\b/i;
+const GATE_REST = /\/(protection|rulesets|rename)\b/;
+const REPO_SETTING = /\s(?:-[fF]|--field|--raw-field)[=\s]*["']?(visibility|private|default_branch)=/i;
+const METHOD_WRITE = /\s(?:-X|--method)[=\s]*(PUT|POST|PATCH|DELETE)\b/i;
+const FIELDS = /\s(?:-[fF]|--field|--raw-field|--input)/;
+const METHOD_GET = /\s(?:-X|--method)[=\s]*GET\b/i;
+const GATE_MUTATION = /\bmutation\b[\s\S]*(BranchProtectionRule|Ruleset)/i;
+const GQL_FROM_FILE = /\bgraphql\b[\s\S]*(\s(?:-F|--field)[=\s]*["']?query=@|\s--input\b)/i;
+// Ghi vào chính repo (repos/<o>/<r>): đổi được visibility, tên, default branch (kể cả qua --input).
+const REPO_ROOT = /\brepos\/[^\s/]+\/[^\s/?"']+(?=$|[\s?"'])/;
+const GATE_WHY = "Không sửa branch protection/ruleset/visibility: đó là Apply Gate, chỉ người đổi.";
 
 // Mọi kubectl của agent phải đi qua context agent-ro (RBAC read-only). Cấm exec, đọc secret, đổi kubeconfig.
 const AGENT_CTX = /--context(?:=|\s+)agent-ro\b/;
@@ -34,6 +54,11 @@ function segmentReason(seg) {
     if (SECRET.test(seg)) return "Không đọc secret: agent-ro không có quyền và đây là lưới sớm.";
   }
   if (KUBE_TOOL.test(seg) && KUBECONFIG_OVERRIDE.test(seg)) return "Không đổi kubeconfig trong lệnh: agent dùng kubeconfig đã cấu hình sẵn.";
+  if (GH_API.test(seg)) {
+    // gh api có field mà không ghi -X thì mặc định POST; nhiều -X thì cái ghi được tính.
+    const write = METHOD_WRITE.test(seg) || (FIELDS.test(seg) && !METHOD_GET.test(seg));
+    if (write && (GATE_REST.test(seg) || REPO_SETTING.test(seg) || REPO_ROOT.test(seg))) return GATE_WHY;
+  }
   for (const rule of RULES) {
     if (!rule.re.test(seg)) continue;
     if (rule.sandboxOk && SANDBOX.test(seg) && rule.sandboxOk.test(seg)) continue;
@@ -43,9 +68,15 @@ function segmentReason(seg) {
 }
 
 export function check(command) {
+  // Nối dòng tiếp (bash `\`, PowerShell backtick) trước khi tách: không thì cờ ở dòng sau lọt.
+  const flat = command.replace(/[\\`]\r?\n/g, " ");
   // Thay thế cấu trúc shell không phân tích được bằng chặn thẳng: $(...) và backtick có thể tự tạo lệnh kube.
-  if (SUBSHELL.test(command) && KUBE_TOOL.test(command)) return "Không dùng $(...) hay backtick quanh lệnh kube: không phân tích được.";
-  for (const seg of command.split(/;|&&|\|\||\||\n/)) {
+  if (SUBSHELL.test(flat) && KUBE_TOOL.test(flat)) return "Không dùng $(...) hay backtick quanh lệnh kube: không phân tích được.";
+  // Query GraphQL có thể trải nhiều dòng trong chuỗi: xét cả lệnh, không xét từng dòng.
+  if (GH_API.test(flat) && GATE_MUTATION.test(flat)) return GATE_WHY;
+  if (GH_API.test(flat) && (GQL_FROM_FILE.test(flat) || (/\bgraphql\b/i.test(flat) && SUBSHELL.test(flat))))
+    return "GraphQL lấy query từ file hoặc $(...): hook không kiểm được nội dung. Viết query ngay trong lệnh.";
+  for (const seg of flat.split(/;|&&|\|\||\||\n/)) {
     const why = segmentReason(seg);
     if (why) return why;
   }
