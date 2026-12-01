@@ -41,6 +41,7 @@ flowchart LR
 
 - Image build bởi pipeline DevSecOps của repo app, nằm trên GHCR `ghcr.io/nguyenxduc/electric-ecommerce-{api,web}:<sha>@<digest>`. Tag + digest nằm ở [apps/shop/kustomization.yaml](apps/shop/kustomization.yaml), do promote.yml bump.
 - Secret (`shop-secrets`, credential repo) do [scripts/bootstrap.sh](scripts/bootstrap.sh) sinh ngẫu nhiên, không nằm trong Git.
+- api/worker nối DB bằng role `shop_app` (chỉ SELECT/INSERT/UPDATE/DELETE, không DDL, không đụng `_prisma_migrations`, không `COPY ... PROGRAM`), không bằng superuser: SQL injection không leo thành chạy lệnh trên container DB. Job `migrate` (superuser) tạo/cập nhật role sau mỗi `migrate deploy`, default privileges phủ bảng do migration sau tạo; gửi SCRAM verifier thay mật khẩu (câu lệnh lỗi bị in ra log/Loki), giới hạn 50 kết nối, PUBLIC mất `CONNECT`/`TEMPORARY` trên DB. Mật khẩu ở key `APP_DB_PASSWORD`/`APP_DATABASE_URL`; cluster cũ thiếu thì chạy lại `bootstrap.sh` (chỉ thêm 2 key, không đụng key khác). DDL của app phải nằm trong migration: api không còn tạo index lúc khởi động.
 - Mọi container: non-root, `readOnlyRootFilesystem`, drop ALL capabilities, seccomp `RuntimeDefault`; namespace bật Pod Security `restricted` nên manifest vi phạm bị API server từ chối.
 
 ## Đường đi của một thay đổi
