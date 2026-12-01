@@ -17,6 +17,7 @@
 
 ## argocd
 
+- 2026-12-01 [gotcha] PVC local-path (WaitForFirstConsumer) Pending tới khi có pod dùng; ArgoCD coi Pending là Progressing và chặn sync wave + PostSync. PVC chờ CronJob gắn annotation ngx-platform/wait-for-first-consumer=true (health Lua trong argocd-cm).
 - 2026-11-26 [note] Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2.
 
 ## ci
@@ -27,6 +28,7 @@
 
 ## github
 
+- 2026-12-01 [gotcha] gh pr merge --delete-branch khi đang đứng trên nhánh của PR: tự switch sang main và xoá nhánh local, commit chưa push thành mồ côi (khôi phục bằng SHA + cherry-pick). Merge khi đứng ở nhánh khác.
 - 2026-11-28 [gotcha] Branch protection main da hieu luc (repo public): push thang bi GH006, ke ca GITHUB_TOKEN cua promote.yml. Promote di qua PR promote/<tag> + tu merge; can bat 'Allow GitHub Actions to create and approve pull requests'.
 - 2026-11-28 [gotcha] Da push thang main va kubectl apply Application truc tiep de verify, ca hai trai CLAUDE.md (PR-only). Tu nay chi push nhanh + PR; guard chan push main.
 - 2026-11-28 [gotcha] Branch protection tren main tra 403 vi repo private goi mien phi; Apply Gate khong ep duoc bang GitHub settings. Muon ep phai nang goi hoac public repo.
@@ -43,6 +45,7 @@
 
 ## k8s
 
+- 2026-12-01 [gotcha] kube-router (k3s) chặn pod mới ~1s trước khi nạp NetworkPolicy: Job nối DB ngay lúc start (pg_dump, pg_restore, prisma) phải có vòng chờ, retry Job không giúp vì pod mới lại dính.
 - 2026-11-29 [gotcha] Session Claude mo tu ngx-e-commerce khong co guard.mjs va dung kubeconfig admin (da exec/doc ConfigMap ma khong bi chan). Da dat env.KUBECONFIG agent-ro trong .claude/settings.local.json cua repo app; ap dung tu session sau.
 
 ## kyverno
@@ -55,6 +58,7 @@
 
 ## shop
 
+- 2026-12-01 [gotcha] pg_restore chạy search_path rỗng: hàm dùng trong index/generated column phải ghi rõ schema (public.unaccent), không thì mọi bản dump không restore được. Thử restore thật mới lộ.
 - 2026-11-26 [gotcha] Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation.
 - 2026-11-26 [gotcha] Seed xoa sach DB: seed Job tu bo qua khi bang user co du lieu. Khong bao gio chay node seed/index.js tay tren cluster.
 

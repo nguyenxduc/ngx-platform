@@ -30,7 +30,8 @@ test("alert shop đúng kịch bản (promtool check + test rules)", { skip: !ha
     writeFileSync(join(dir, "rules.yaml"), rulesFile());
     copyFileSync(join(root, "tests/shop-alerts.promtool.yaml"), join(dir, "test.yaml"));
     const run = (...args) =>
-      spawnSync("docker", ["run", "--rm", "-v", `${dir}:/w`, "-w", "/w", "--entrypoint", "promtool", PROMTOOL_IMAGE, ...args], {
+      // promtool khong can mang, chi doc file: tat mang, mount chi doc.
+      spawnSync("docker", ["run", "--rm", "--network", "none", "-v", `${dir}:/w:ro`, "-w", "/w", "--entrypoint", "promtool", PROMTOOL_IMAGE, ...args], {
         encoding: "utf8",
       });
     const check = run("check", "rules", "rules.yaml");

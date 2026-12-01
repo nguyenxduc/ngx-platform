@@ -23,6 +23,7 @@ spec:
       labels:
         app: postgres
     spec:
+      automountServiceAccountToken: false # postgres khong goi Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
@@ -32,7 +33,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: pgvector/pgvector:pg15
+          # Pin digest (cung pg-backup.yaml, scripts/pg-restore.sh): tag pg15 troi. Bump tay ca ba, giu >= 15.14.
+          image: pgvector/pgvector:pg15@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
           env:
             - name: POSTGRES_USER
               value: postgres
