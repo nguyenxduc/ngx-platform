@@ -22,6 +22,7 @@
 
 ## ci
 
+- 2026-12-01 [gotcha] Check từ workflow_dispatch KHÔNG thỏa required checks của PR (rollup PR rỗng, merge BLOCKED; thay note 2026-11-29). PR do github-actions[bot] mở có run pull_request ở action_required (approval_policy first_time_contributors); promote.yml tự POST runs/<id>/approve.
 - 2026-11-26 [gotcha] Guardrail OMC chan lenh co chu 'git push' ca trong noi dung heredoc; ghi workflow bang Write thay vi cat <<EOF.
 - 2026-11-29 [note] main bắt 4 check của ci.yml (chỉ nhận app GitHub Actions, id 15368) + enforce_admins. promote.yml gọi ci.yml bằng workflow_dispatch trên promote/<tag>, chờ xanh mới merge. Đổi tên job CI thì đổi cả branch protection.
 - 2026-11-29 [note] Promote verify ca SLSA provenance (gh attestation verify --source-digest SHA). Commit app chi doi .github build ra cung digest nho cache; attestation moi van gan vao digest cu nen verify van khop SHA moi.
