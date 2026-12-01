@@ -10,6 +10,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 | k3d + ArgoCD (app-of-apps, tự quản lý) + deploy shop | ✅ |
 | Pipeline DevSecOps (ở repo app) + promote có verify chữ ký | ✅ |
 | Kyverno (verify chữ ký trong cluster, registry, tag, resources) + Prometheus/Grafana/Alertmanager | ✅ |
+| shop: NetworkPolicy default-deny, smoke test sau mỗi sync, backup Postgres hằng đêm + script restore | ✅ |
 | Log tập trung (Loki + Alloy, datasource trong Grafana) | ✅ |
 | RBAC `agent-ro`, k8s-investigator, verifier, Apply Gate (branch protection `main`: PR + 4 check CI bắt buộc, áp cả admin) | ✅ |
 
@@ -71,6 +72,15 @@ flowchart LR
 
 Pod Security `restricted` (non-root, drop ALL, seccomp) do chính Kubernetes thực thi; Kyverno bổ sung phần PSA không xét.
 
+## Mạng, smoke test, backup (namespace shop)
+
+- [networkpolicy.yaml](apps/shop/networkpolicy.yaml): chặn mọi ingress/egress, chỉ mở: DNS; Traefik → web/api; Prometheus → api:3000; smoke → web/api; api/worker/migrate/seed/pg-backup → postgres:5432; api/worker → internet (trừ dải private, CGNAT, link-local, dải đặc biệt). DNS mở cho mọi pod (còn kênh DNS tunnel; muốn chặn phải lọc ở CoreDNS). Workload mới phải có label `app` và rule trong file này; test [netpol-manifest](tests/netpol-manifest.test.mjs) chặn ở CI.
+- Pod mới bị chặn khoảng 1s đầu (kube-router chưa nạp rule cho IP mới). Job nối DB ngay lúc khởi động phải chờ trước: migrate, seed, pg-backup, restore đã có vòng chờ. Lần đầu áp NetworkPolicy, traffic có thể rớt vài giây (default-deny có hiệu lực trước rule cho phép).
+- [smoke-job.yaml](apps/shop/smoke-job.yaml): hook PostSync sau mỗi lần sync (kể cả promote tự động) gọi `web:8080/` và `api:3000/api/products`; lỗi → sync Failed trên ArgoCD.
+- [pg-backup.yaml](apps/shop/pg-backup.yaml): CronJob 02:30 giờ VN, `pg_dump -Fc` vào PVC `pg-backups`, giữ 7 bản. PVC local-path chỉ bind khi có pod dùng; `argocd-cm` coi PVC Pending là Healthy để sync không chờ tới 02:30. Chống migration hỏng hay xoá nhầm; không chống mất cluster (PVC cùng node).
+- Restore (người chạy, kubeconfig admin; agent-ro không tạo được pod): `./scripts/pg-restore.sh` liệt kê bản backup, `./scripts/pg-restore.sh ecommerce-<thời điểm>.dump` xoá sạch schema `public` rồi nạp bản dump trong một transaction (bảng do migration sau bản dump tạo cũng mất; `migrate deploy` lần sau chạy lại bình thường). Backup ngay: `kubectl -n shop create job --from=cronjob/pg-backup pg-backup-manual`.
+- Dump mang theo thân hàm SQL lúc dump: chỉ restore được dump lấy **sau khi** image app có migration `20261130120000_immutable_unaccent_schema` đã lên cluster (hàm trong index phải ghi rõ schema vì `pg_restore` chạy với `search_path` rỗng). Restore lỗi thì `--single-transaction` rollback, DB không hỏng.
+
 ## Quan sát
 
 - API xuất `/metrics` (prom-client): histogram `http_request_duration_seconds{method,route,status}`; route là mẫu route đã giới hạn số lượng. `/metrics` không đi qua ingress.
@@ -113,6 +123,7 @@ apps/shop/             manifest shop (kustomize)
 k3d/cluster.yaml       cluster 1 server + 1 agent, registry local, ingress :8080
 scripts/bootstrap.sh   dựng cluster, ArgoCD, secret (người chạy, không phải agent)
 scripts/agent-kubeconfig.sh  làm mới kubeconfig agent-ro (người chạy / Task Scheduler)
+scripts/pg-restore.sh  liệt kê / restore backup Postgres của shop (người chạy)
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi

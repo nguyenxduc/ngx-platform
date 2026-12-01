@@ -17,3 +17,34 @@ patches:
         path: /data
         value:
           server.insecure: "true"
+  # local-path la WaitForFirstConsumer: PVC chi bind khi co pod dung (vd pg-backups doi CronJob
+  # 02:30). Mac dinh ArgoCD coi Pending la Progressing va chan sync wave + hook PostSync den luc do.
+  - target:
+      kind: ConfigMap
+      name: argocd-cm
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cm
+      data:
+        resource.customizations.health.PersistentVolumeClaim: |
+          -- Chi PVC co annotation ngx-platform/wait-for-first-consumer=true moi duoc Pending ma
+          -- van Healthy; PVC khac giu mac dinh (Pending = Progressing) de loi bind van hien ra.
+          hs = {}
+          local phase = obj.status ~= nil and obj.status.phase or "Pending"
+          local ann = obj.metadata.annotations or {}
+          if phase == "Lost" then
+            hs.status = "Degraded"
+            hs.message = "PVC mat volume (Lost)"
+          elseif phase == "Bound" then
+            hs.status = "Healthy"
+            hs.message = "Bound"
+          elseif ann["ngx-platform/wait-for-first-consumer"] == "true" then
+            hs.status = "Healthy"
+            hs.message = "Pending: cho pod dau tien dung PVC (WaitForFirstConsumer)"
+          else
+            hs.status = "Progressing"
+            hs.message = "Pending"
+          end
+          return hs

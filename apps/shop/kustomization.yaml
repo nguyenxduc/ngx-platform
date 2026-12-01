@@ -6,9 +6,12 @@ labels:
       app.kubernetes.io/part-of: shop
 resources:
   - namespace.yaml
+  - networkpolicy.yaml
   - postgres.yaml
+  - pg-backup.yaml
   - migrate-job.yaml
   - seed-job.yaml
+  - smoke-job.yaml
   - api.yaml
   - worker.yaml
   - web.yaml

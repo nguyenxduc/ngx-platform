@@ -17,6 +17,7 @@ spec:
     spec:
       # worker.js doi job dang chay toi da ~8s khi nhan SIGTERM.
       terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false # app khong goi Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

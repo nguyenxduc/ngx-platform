@@ -29,6 +29,7 @@ spec:
       labels:
         app: api
     spec:
+      automountServiceAccountToken: false # app khong goi Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
