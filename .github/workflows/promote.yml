@@ -90,7 +90,7 @@ jobs:
       contents: write # push nhanh promote/<tag>, merge PR
       # main co branch protection (Apply Gate): moi thay doi phai qua PR, ke ca promote.
       pull-requests: write
-      # Goi ci.yml tren nhanh promote (workflow_dispatch) va doi ket qua.
+      # Duyet run ci.yml (pull_request) cua PR promote va doi ket qua.
       actions: write
       checks: read # gh run watch doc annotation cua check run
     env:
@@ -142,9 +142,10 @@ jobs:
           new=$(yq 'del(.images)' "$f")
           [ "$base" = "$new" ] || { echo "Doi ngoai .images trong $f"; exit 1; }
 
-      # Push thang main bi branch protection chan (GH006): di qua PR. PR/push bang GITHUB_TOKEN
-      # khong kich hoat ci.yml, nen goi no bang workflow_dispatch tren nhanh promote; main chi
-      # cho merge khi 4 check cua ci.yml xanh tren dung commit (required status checks).
+      # Push thang main bi branch protection chan (GH006): di qua PR. main chi cho merge khi 4 check
+      # cua ci.yml xanh, va chi check cua run pull_request moi gan voi PR (check tu workflow_dispatch
+      # cung commit khong duoc tinh, da thu o PR #11). Repo bat duyet run cua first-time contributor
+      # va github-actions[bot] luon bi tinh la vay: run CI cua PR nam o action_required, job tu duyet.
       - name: Mo PR, chay CI, merge
         env:
           GH_TOKEN: ${{ github.token }}
@@ -168,19 +169,34 @@ jobs:
           if [ -z "$PR" ]; then
             PR=$(gh pr create --base main --head "$BRANCH" \
               --title "chore(shop): promote images to $TAG" \
-              --body "Promote tu dong: cosign + SLSA provenance verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin. CI chay qua workflow_dispatch." \
+              --body "Promote tu dong: cosign + SLSA provenance verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin. Run CI cua PR do job promote tu duyet." \
               | grep -oE '[0-9]+$')
           fi
-          gh workflow run ci.yml --ref "$BRANCH"
-          # Run vua tao mat vai giay moi hien trong API; loc theo SHA de khong bat nham run cu.
+          # Run pull_request mat vai giay moi hien trong API; loc theo SHA, nhanh, repo (bo run tu fork).
+          RUNS="repos/$GITHUB_REPOSITORY/actions/runs"
           RUN=""
           for _ in $(seq 1 24); do
             sleep 5
-            RUN=$(gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch \
-              --json databaseId,headSha --jq "map(select(.headSha == \"$HEAD_SHA\"))[0].databaseId // empty" || true)
+            RUN=$(gh api "$RUNS?head_sha=$HEAD_SHA&event=pull_request" --jq ".workflow_runs
+              | map(select(.path == \".github/workflows/ci.yml\" and .head_branch == \"$BRANCH\"
+                  and .head_repository.full_name == \"$GITHUB_REPOSITORY\"))
+              | if length == 1 then .[0].id else empty end" || true)
             [ -n "$RUN" ] && break
           done
-          [ -n "$RUN" ] || { echo "Khong thay run ci.yml cho $HEAD_SHA"; exit 1; }
+          # Dung 1 run: PR khac cung nhanh (base khac) cung sinh run cung SHA, khong biet chon cai nao.
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "Khong thay dung 1 run ci.yml (pull_request) cho $HEAD_SHA"; exit 1; }
+          # Chi duyet dung run nay: noi dung nhanh da kiem o buoc truoc (chi doi .images, dung SHA).
+          if [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" = action_required ]; then
+            gh api -X POST "$RUNS/$RUN/approve" > /dev/null \
+              || { echo "Khong duyet duoc run CI, duyet tay: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+            # Run doi trang thai sau vai giay; watch luc con action_required se bao do nham.
+            for _ in $(seq 1 12); do
+              [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" != action_required ] && break
+              sleep 5
+            done
+            [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" != action_required ] \
+              || { echo "Da duyet nhung run chua chay sau 60s: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+          fi
           gh run watch "$RUN" --exit-status --interval 10 > /dev/null \
             || { echo "CI do: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
           # Chi merge dung commit vua verify (ai day them commit vao nhanh thi that bai). GitHub

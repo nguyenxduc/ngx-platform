@@ -6,10 +6,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # PR promote/<tag> do github-actions[bot] mo: run nam o action_required, promote.yml tu duyet.
   pull_request:
-  # promote.yml goi tren nhanh promote/<tag>: PR/push bang GITHUB_TOKEN khong kich hoat
-  # workflow, ma main chi cho merge khi 4 check o day xanh.
-  workflow_dispatch:
 
 permissions:
   contents: read
