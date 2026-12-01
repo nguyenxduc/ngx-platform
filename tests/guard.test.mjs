@@ -43,6 +43,9 @@ const blocked = [
   // script người chạy, dùng kubeconfig admin
   "./scripts/agent-kubeconfig.sh",
   "bash scripts/bootstrap.sh",
+  "echo restore | ./scripts/pg-restore.sh ecommerce-20261201T193000Z.dump",
+  "./scripts/pg-backup-pull.sh ~/ngx-backups",
+  "bash scripts/PG-RESTORE.SH x", // NTFS khong phan biet hoa thuong
   // tự gỡ Apply Gate: merge bỏ qua protection, sửa protection/ruleset
   "gh pr merge 6 --squash --admin",
   "gh api -X PUT repos/o/r/branches/main/protection --input p.json",

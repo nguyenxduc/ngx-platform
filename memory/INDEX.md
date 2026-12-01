@@ -57,6 +57,10 @@
 
 - 2026-11-26 [note] Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false).
 
+## scripts
+
+- 2026-12-01 [gotcha] Git Bash đổi tham số dạng /x truyền cho exe Windows (kubectl.exe exec ... cat /backups/f) thành C:/Program Files/Git/x. Đường dẫn trong pod đi qua sh -c '...$1' sh arg; không đặt MSYS_NO_PATHCONV cho cả script (git -C /d/... sẽ hỏng).
+
 ## shop
 
 - 2026-12-01 [gotcha] pg_restore chạy search_path rỗng: hàm dùng trong index/generated column phải ghi rõ schema (public.unaccent), không thì mọi bản dump không restore được. Thử restore thật mới lộ.
