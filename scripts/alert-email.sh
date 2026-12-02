@@ -24,19 +24,26 @@ if [ ! -f "$ENV_FILE" ]; then
   read -rsp "Mat khau SMTP / App Password (khong hien khi go): " pass
   echo
   read -rp "Gui alert toi [$user]: " to
+  # Bo khoang trang lot vao khi dan; go host khong kem port thi dung 587 (STARTTLS).
+  host="${host//[[:space:]]/}" user="${user//[[:space:]]/}" to="${to//[[:space:]]/}"
+  host="${host:-smtp.gmail.com:587}"
+  case "$host" in *:*) ;; *) host="$host:587" ;; esac
   mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
   (
     umask 077
     printf 'SMTP_HOST=%s\nSMTP_USER=%s\nSMTP_PASSWORD=%s\nALERT_EMAIL_TO=%s\n' \
-      "${host:-smtp.gmail.com:587}" "$user" "${pass// /}" "${to:-$user}" > "$ENV_FILE"
+      "$host" "$user" "${pass// /}" "${to:-$user}" > "$ENV_FILE"
   )
+  # Kiem tra ngay: nhap sai thi xoa file, khong de lai file hong ma lan sau dung lai.
+  node "$ROOT/scripts/alertmanager-config.mjs" "$ENV_FILE" >/dev/null \
+    || { rm -f "$ENV_FILE"; echo "Chua luu gi: chay lai script de nhap lai." >&2; exit 1; }
 fi
 
 CFG="$(mktemp)"
 trap 'rm -f "$CFG"' EXIT
 chmod 600 "$CFG"
 node "$ROOT/scripts/alertmanager-config.mjs" "$ENV_FILE" > "$CFG" \
-  || { echo "Sua hoac xoa $ENV_FILE roi chay lai." >&2; exit 1; }
+  || { echo "Sua hoac xoa $(cygpath -w "$ENV_FILE" 2>/dev/null || echo "$ENV_FILE") roi chay lai." >&2; exit 1; }
 echo "Ghi Secret $NS/alertmanager-email tren context '$(kubectl config current-context)'"
 # Doc config tu file, khong dua secret vao tham so lenh. Server-side apply: khong luu ban sao
 # config trong annotation last-applied.

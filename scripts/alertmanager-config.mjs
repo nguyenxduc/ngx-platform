@@ -19,7 +19,7 @@ export function parseEnv(text) {
 // Gia tri thay vao bang JSON.stringify: chuoi JSON la scalar YAML hop le, khong chen duoc key moi.
 export function render(env, template = readFileSync(TEMPLATE, "utf8")) {
   for (const k of KEYS) if (!env[k]) throw new Error(`thieu ${k}`);
-  if (!/^[\w.-]+:\d+$/.test(env.SMTP_HOST)) throw new Error("SMTP_HOST phai dang host:port");
+  if (!/^[\w.-]+:\d+$/.test(env.SMTP_HOST)) throw new Error("SMTP_HOST phai dang host:port (vd smtp.gmail.com:587)");
   for (const k of ["SMTP_USER", "ALERT_EMAIL_TO"])
     if (!/^[^\s@]+@[^\s@]+$/.test(env[k])) throw new Error(`${k} khong phai dia chi email`);
   return template.replace(/__([A-Z_]+)__/g, (m, k) => {
