@@ -21,11 +21,16 @@ const RULES = [
   { re: /\bgh\b[^\n]*\brepo\s+edit\b[^\n]*\s--(visibility|default-branch)\b/, why: "Không đổi visibility/default branch: repo private trên gói Free không còn branch protection." },
   { re: /\bgh\b[^\n]*\bauth\s+token\b|\bgh\b[^\n]*\bauth\s+status\b[^\n]*\s(-t|--show-token)\b|\bgit\b[^\n]*\bcredential\s+fill\b/, why: "Không lấy token gh ra dùng ở tool khác: gọi gh trực tiếp để hook còn xét được lệnh." },
   { re: /\bgh\b[^\n]*\brepo\s+rename\b/, why: "Không đổi tên repo: ArgoCD và Apply Gate trỏ theo tên, chỉ người đổi." },
+  // shortcut: chỉ chống lộ vô tình; `env`, `gci env:` và mọi tiến trình con vẫn thấy GH_TOKEN
+  // (token chỉ mang quyền của agent). Deny Read settings.local.json cũng chỉ áp cho tool Read.
+  { re: /\bGH_TOKEN\b|settings\.local\.json/i, why: "GH_TOKEN (trong .claude/settings.local.json) là token gh của agent: không đọc, không in, không đưa sang tool khác. Gọi gh trực tiếp." },
+  // Token owner (admin) vẫn nằm trong keyring gh và Git Credential Manager của cùng user OS.
+  { re: /\benv\s+(-[A-Za-z0-9]*[iu]|-(?=\s)|--ignore-environment|--unset)|\bcredential-manager\b|\bgh\b[^\n]*\bauth\s+(switch|login|logout|setup-git)\b/i, why: "Không bỏ GH_TOKEN để quay về token owner trong keyring/Credential Manager: agent chỉ dùng PAT của nó." },
 ];
 
 // Apply Gate nằm ở branch protection của GitHub: agent không tự sửa nó (REST, GraphQL, visibility,
-// đổi tên nhánh). Đọc thì được. Token gh của agent hiện là token owner (admin) nên đây vẫn chỉ là
-// lưới sớm; ranh giới thật là PAT không có quyền Administration.
+// đổi tên nhánh). Đọc thì được. GitHub cũng từ chối vì PAT của agent không có quyền ghi Administration;
+// nhưng token owner vẫn nằm trên máy (keyring) nên đây vẫn là lưới, không phải ranh giới cứng.
 // shortcut: khớp cả chuỗi nằm trong commit message (chặn nhầm, viết lại câu); ưu tiên không lọt.
 const GH_API = /\bgh(?:\.exe)?\s+api\b/i;
 const GATE_REST = /\/(protection|rulesets|rename)\b/;
