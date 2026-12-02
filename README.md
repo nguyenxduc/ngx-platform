@@ -53,7 +53,7 @@ flowchart LR
   app["push to app main"] --> gates["gitleaks · Semgrep · Trivy fs<br/>hadolint · Trivy config · zizmor<br/>tests · OWASP ZAP DAST"]
   gates --> img["build → Trivy image → SBOM"]
   img --> ghcr[("GHCR<br/>cosign keyless signature<br/>+ SBOM + SLSA provenance")]
-  ghcr -.->|"promote.yml (hourly / manual)<br/>cosign verify + attestation verify"| pr["PR promote/&lt;tag&gt;<br/>pins the digest"]
+  ghcr -.->|"promote.yml (hourly / manual)<br/>cosign verify + attestation verify"| pr["PR promote/#lt;tag#gt;<br/>pins the digest"]
   pr -->|4 required checks| main[("ngx-platform main")]
   main -->|ArgoCD sync| adm{{"Kyverno verifyImages<br/>signature at admission"}} --> run["running pods"]
 ```
@@ -71,17 +71,17 @@ flowchart LR
 
 ## Security controls
 
-| Layer | Control | Enforced by |
-|---|---|---|
-| Image provenance | Only images signed by the app's `devsecops.yml` on `main`; that workflow signs only after every gate (DAST included) passed | `promote.yml` verifies signature + SLSA provenance before the PR; Kyverno [verify-shop-images](policies/verify-shop-images.yaml) verifies the signature at admission (catches manual edits and `kubectl set image`). Provenance is not re-checked at admission. |
-| Registry | Only `ghcr.io/nguyenxduc/electric-ecommerce-*` and `pgvector/pgvector` | Kyverno [restrict-registries](policies/restrict-registries.yaml) |
-| Pod spec | Non-root, drop ALL capabilities, seccomp `RuntimeDefault` | Pod Security Admission `restricted` on the namespace. Read-only root filesystem is set on every container in the manifests but not enforced by a policy. |
-| Pod hygiene | No `latest` or missing tags; CPU/memory requests and memory limits | Kyverno [pod-hygiene](policies/pod-hygiene.yaml), also in CI |
-| Network | Default-deny ingress and egress; explicit allow list; internet egress only for api/worker, excluding private, CGNAT and link-local ranges | [networkpolicy.yaml](apps/shop/networkpolicy.yaml); a CI test fails if a workload has no rule |
-| Database | App connects as a DML-only role (`shop_app`): no DDL, no `COPY ... PROGRAM`, 50 connection cap; password sent as a SCRAM verifier; hook proves the login works before the app rolls out | [migrate.sh](apps/shop/migrate.sh) |
-| Secrets | Generated at bootstrap, never in Git; alert email credentials kept outside the repo | [bootstrap.sh](scripts/bootstrap.sh), gitleaks in CI |
-| Change path | PR + 4 required CI checks on `main`, enforced for admins; promotion goes through the same gate | GitHub branch protection |
-| AI agent | Command guard, read-only RBAC, least-privilege PAT, security review before commit, session identity check | [.claude/](.claude/), see below |
+| Layer | Control | Enforced by | Evidence |
+|---|---|---|---|
+| Image provenance | Only images signed by the app's `devsecops.yml` on `main`; that workflow signs only after every gate (DAST included) passed | `promote.yml` verifies signature + SLSA provenance before the PR; Kyverno [verify-shop-images](policies/verify-shop-images.yaml) verifies the signature at admission (catches manual edits and `kubectl set image`). Provenance is not re-checked at admission. | `promote.yml` run logs; `promote/<tag>` PRs; Kyverno PolicyReports |
+| Registry | Only `ghcr.io/nguyenxduc/electric-ecommerce-*` and `pgvector/pgvector` | Kyverno [restrict-registries](policies/restrict-registries.yaml) | CI job *Manifests* (Kyverno CLI on rendered manifests) |
+| Pod spec | Non-root, drop ALL capabilities, seccomp `RuntimeDefault` | Pod Security Admission `restricted` on the namespace. Read-only root filesystem is set on every container in the manifests but not enforced by a policy. | namespace label in [namespace.yaml](apps/shop/namespace.yaml) |
+| Pod hygiene | No `latest` or missing tags; CPU/memory requests and memory limits | Kyverno [pod-hygiene](policies/pod-hygiene.yaml), also in CI | CI job *Manifests*; Kyverno PolicyReports |
+| Network | Default-deny ingress and egress; explicit allow list; internet egress only for api/worker, excluding private, CGNAT and link-local ranges | [networkpolicy.yaml](apps/shop/networkpolicy.yaml) | [netpol-manifest.test.mjs](tests/netpol-manifest.test.mjs) fails if a workload has no rule |
+| Database | App connects as a DML-only role (`shop_app`): no DDL, no `COPY ... PROGRAM`, 50 connection cap; password sent as a SCRAM verifier | [migrate.sh](apps/shop/migrate.sh) | hook logs in as `shop_app` before the app rolls out; alert `ShopDeployHookFailed` |
+| Secrets | Generated at bootstrap, never in Git; alert email credentials kept outside the repo | [bootstrap.sh](scripts/bootstrap.sh) | CI job *Secret scan* (gitleaks) |
+| Change path | PR + 4 required CI checks on `main`, enforced for admins; promotion goes through the same gate | GitHub branch protection | merged PR history; `gh api repos/nguyenxduc/ngx-platform/branches/main/protection` |
+| AI agent | Command guard, read-only RBAC, least-privilege PAT, security review before commit, session identity check | [.claude/](.claude/), see below | [guard.test.mjs](tests/guard.test.mjs), [session-check.test.mjs](tests/session-check.test.mjs) |
 
 ## Operating it with AI agents
 
@@ -116,7 +116,7 @@ flowchart TB
   found in them are looked up again before use.
 - **Runbooks as skills:** [`contract`](.claude/skills/contract/SKILL.md) turns a short request into
   goal/scope/done with facts checked against the live system;
-  [`incident`](.claude/skills/incident/SKILL.md) runs alert → investigation → fix PR → security gate →
+  [`incident`](.claude/skills/incident/SKILL.md) (runbook written in Vietnamese) runs alert → investigation → fix PR → security gate →
   merge → verification → [postmortem](docs/incidents/TEMPLATE.md) → memory entry.
 - **Honest limits:** the hook matches strings and can be bypassed; the PAT is not a hard boundary while
   the owner's credentials live under the same OS user; there is no mandatory human review of PRs yet.

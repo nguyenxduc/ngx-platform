@@ -2,7 +2,7 @@
 
 **Impact:** the background worker could not reach PostgreSQL for about 3.5 hours after a security change
 rolled out. **Root cause:** kubelet rewrites `$(VAR)` and `$$` inside a container's `command`, which
-corrupted a SCRAM password verifier built by an inline script. **Fixes:** PR #16 (self-check), PR #17
+corrupted a SCRAM password verifier built by an inline script. **Fixes:** [PR #16](https://github.com/nguyenxduc/ngx-platform/pull/16) (self-check), [PR #17](https://github.com/nguyenxduc/ngx-platform/pull/17)
 (script moved to a hashed ConfigMap).
 
 ## Context
@@ -37,12 +37,12 @@ The hook itself was green: it had created the role without error.
 
 ## Fix
 
-- **PR #16:** build the verifier with string concatenation so no `$$` or `$(` sequence appears in the
+- **[PR #16](https://github.com/nguyenxduc/ngx-platform/pull/16):** build the verifier with string concatenation so no `$$` or `$(` sequence appears in the
   manifest, and add a **self-check at the end of the hook**: log in as `shop_app` with the app's own
   connection string and run `SELECT 1`. If the role is broken, the hook fails, the sync fails, and wave 2
   never rolls out with credentials that cannot work. The failure is loud (ArgoCD sync failed, alert
   `ShopDeployHookFailed`) instead of a crash loop that has to be noticed.
-- **PR #17:** move the script out of `command:` into `apps/shop/migrate.sh`, shipped as a ConfigMap and
+- **[PR #17](https://github.com/nguyenxduc/ngx-platform/pull/17):** move the script out of `command:` into `apps/shop/migrate.sh`, shipped as a ConfigMap and
   mounted as a file. Kubelet does not expand files.
 
 ## A second trap found during the fix
