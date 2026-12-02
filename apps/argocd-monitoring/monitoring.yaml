@@ -1,0 +1,54 @@
+# Prometheus scrape argocd_app_info cua application controller va canh bao app ket.
+# NetworkPolicy cua ArgoCD (install.yaml) da mo 8082 cho moi namespace. CRD do app monitoring
+# cai: bo qua dry-run neu app do chua sync xong. Khong dat trong bootstrap/argocd: bootstrap.sh
+# kubectl apply thu muc do tren cluster moi, luc chua co CRD.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-metrics
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    # Su co 2026-12-02: shop Degraded/het retry 3,5h ma khong alert nao bao.
+    - name: argocd.apps
+      rules:
+        - alert: ArgoAppUnhealthy
+          # Sync binh thuong chi Progressing vai phut. max by (name): trang thai doi qua lai
+          # (Progressing <-> Degraded) khong reset bo dem "for".
+          expr: max by (name) (argocd_app_info{health_status!="Healthy"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "App ArgoCD {{ $labels.name }} khong Healthy hon 15 phut (pod khong Ready, hook loi, sync het retry: xem ArgoCD)"
+        - alert: ArgoAppOutOfSync
+          # Auto-sync het retry hoac bi admission chan thi app dung OutOfSync, khong tu len lai.
+          expr: max by (name) (argocd_app_info{sync_status!="Synced"}) == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "App ArgoCD {{ $labels.name }} lech Git hon 30 phut (sync loi hoac het retry: xem ArgoCD)"
+        - alert: ArgoMetricsDown
+          # Khong scrape duoc thi hai alert tren im lang.
+          expr: absent(up{job="argocd-metrics"} == 1)
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Prometheus khong scrape duoc argocd-metrics:8082 (alert app ArgoCD dang mu)"
