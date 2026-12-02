@@ -23,6 +23,10 @@ configMapGenerator:
   - name: shop-config
     envs:
       - config.properties
+  # Script cua Job migrate (hook): ten co hash de sua script thi app OutOfSync, auto-sync chay lai.
+  - name: migrate-script
+    files:
+      - migrate.sh
   - name: shop-dashboard
     files:
       - dashboards/shop-slo.json

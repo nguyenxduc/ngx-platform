@@ -17,6 +17,7 @@
 
 ## argocd
 
+- 2026-12-02 [gotcha] Hook (Job migrate/seed/smoke) không vào diff: commit chỉ sửa hook thì app vẫn Synced, auto-sync không chạy, phải bấm Sync. Script hook nằm trong ConfigMap tên có hash (configMapGenerator) thì sửa script làm app OutOfSync và tự sync.
 - 2026-12-01 [gotcha] PVC local-path (WaitForFirstConsumer) Pending tới khi có pod dùng; ArgoCD coi Pending là Progressing và chặn sync wave + PostSync. PVC chờ CronJob gắn annotation ngx-platform/wait-for-first-consumer=true (health Lua trong argocd-cm).
 - 2026-11-26 [note] Thu tu sync: namespace wave -1, postgres wave 0, migrate (Sync hook) wave 1, api/worker/web/seed wave 2.
 
