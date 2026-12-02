@@ -1,0 +1,78 @@
+# promtool test rules cho nhom argocd.apps (apps/argocd-monitoring/monitoring.yaml). tests/alerts.test.mjs
+# tach spec cua PrometheusRule ra rules.yaml roi chay file nay. Thoi diem 0 = epoch 0.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: shop Progressing roi Degraded (nhu su co 2026-12-02) -> alert sau 15m, app khac khong
+    interval: 1m
+    input_series:
+      - series: 'argocd_app_info{name="shop",health_status="Progressing",sync_status="Synced"}'
+        values: '1x5 stale'
+      - series: 'argocd_app_info{name="shop",health_status="Degraded",sync_status="Synced"}'
+        values: '_x5 1x30'
+      - series: 'argocd_app_info{name="monitoring",health_status="Healthy",sync_status="Synced"}'
+        values: '1x36'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ArgoAppUnhealthy
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ArgoAppUnhealthy
+        exp_alerts:
+          - exp_labels: { severity: warning, name: shop }
+            exp_annotations:
+              summary: "App ArgoCD shop khong Healthy hon 15 phut (pod khong Ready, hook loi, sync het retry: xem ArgoCD)"
+
+  - name: auto-sync het retry, app dung OutOfSync -> alert sau 30m
+    interval: 1m
+    input_series:
+      - series: 'argocd_app_info{name="shop",health_status="Healthy",sync_status="OutOfSync"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ArgoAppOutOfSync
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ArgoAppOutOfSync
+        exp_alerts:
+          - exp_labels: { severity: warning, name: shop }
+            exp_annotations:
+              summary: "App ArgoCD shop lech Git hon 30 phut (sync loi hoac het retry: xem ArgoCD)"
+      - eval_time: 31m
+        alertname: ArgoAppUnhealthy
+        exp_alerts: []
+
+  - name: app Healthy, Synced, scrape on -> khong alert
+    interval: 1m
+    input_series:
+      - series: 'argocd_app_info{name="shop",health_status="Healthy",sync_status="Synced"}'
+        values: '1x40'
+      - series: 'up{job="argocd-metrics"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: ArgoAppUnhealthy
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ArgoAppOutOfSync
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ArgoMetricsDown
+        exp_alerts: []
+
+  - name: khong scrape duoc argocd-metrics -> alert sau 10m
+    interval: 1m
+    input_series:
+      - series: 'up{job="argocd-metrics"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ArgoMetricsDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ArgoMetricsDown
+        exp_alerts:
+          # absent() tren bieu thuc co "== 1" khong giu label job.
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Prometheus khong scrape duoc argocd-metrics:8082 (alert app ArgoCD dang mu)"

@@ -1,0 +1,47 @@
+# Alert cho chinh ArgoCD (app ket Degraded/OutOfSync). App rieng, khong nam trong app `argocd`:
+# bootstrap.sh kubectl apply bootstrap/argocd khi chua co CRD cua Prometheus Operator.
+# AppProject hep: chi ServiceMonitor/PrometheusRule trong namespace argocd.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: argocd-monitoring
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+  namespaceResourceWhitelist:
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor
+    - group: monitoring.coreos.com
+      kind: PrometheusRule
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-monitoring
+  namespace: argocd
+spec:
+  project: argocd-monitoring
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/argocd-monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # Cluster moi: CRD do app monitoring cai sau; retry den khi co.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
