@@ -1,4 +1,7 @@
 {
+  "permissions": {
+    "deny": ["Read(~/.ngx-platform/**)"]
+  },
   "hooks": {
     "PreToolUse": [
       {

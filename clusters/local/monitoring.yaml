@@ -57,6 +57,9 @@ spec:
                 memory: 1500Mi
         alertmanager:
           alertmanagerSpec:
+            # Config that (SMTP, nguoi nhan) do scripts/alert-email.sh tao tu scripts/alertmanager.yaml.tmpl,
+            # khong nam trong Git. Chua co Secret thi operator dung config toi thieu (khong gui gi).
+            configSecret: alertmanager-email
             resources:
               requests:
                 cpu: 10m

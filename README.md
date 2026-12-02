@@ -89,6 +89,7 @@ Pod Security `restricted` (non-root, drop ALL, seccomp) do chính Kubernetes th�
 - [apps/shop/monitoring.yaml](apps/shop/monitoring.yaml): ServiceMonitor, recording rule (rate, tỷ lệ 5xx, p95) và alert `ShopApiDown`, `ShopHighErrorRate` (>5%), `ShopHighLatencyP95` (>1s), `ShopPodRestarting`; nhóm `shop.ops`: `ShopBackupStale` (26h không có backup thành công, kể cả CronJob chưa từng chạy xong), `ShopDeployHookFailed` (Job migrate/seed/smoke của lần sync thất bại, giữ 10 phút qua các lần ArgoCD retry). `npm test` chạy `promtool test rules` qua docker ([kịch bản](tests/shop-alerts.promtool.yaml)); máy không có docker thì bỏ qua, CI luôn chạy.
 - Dashboard: [apps/shop/dashboards/shop-slo.json](apps/shop/dashboards/shop-slo.json).
 - [apps/argocd-monitoring/monitoring.yaml](apps/argocd-monitoring/monitoring.yaml) (app `argocd-monitoring`, AppProject chỉ cho ServiceMonitor/PrometheusRule trong `argocd`): Prometheus scrape `argocd-metrics:8082`; alert `ArgoAppUnhealthy` (app không Healthy quá 15 phút: pod mới không Ready, hook lỗi), `ArgoAppOutOfSync` (lệch Git quá 30 phút: auto-sync hết retry hoặc bị admission chặn), `ArgoMetricsDown`. Kịch bản promtool: [argocd-alerts](tests/argocd-alerts.promtool.yaml).
+- Gửi alert qua email: `./scripts/alert-email.sh` (người chạy, kubeconfig admin; trên PowerShell: `& "C:\Program Files\Git\bin\bash.exe" ./scripts/alert-email.sh`). Lần đầu hỏi SMTP (mặc định Gmail `smtp.gmail.com:587`: bật xác minh 2 bước, tạo App Password, không dùng mật khẩu đăng nhập), lưu ở `~/.ngx-platform/alertmanager-email.env`, rồi tạo Secret `monitoring/alertmanager-email` mà Alertmanager dùng làm config (`configSecret`). Địa chỉ và mật khẩu không vào Git (repo public). Route nằm ở [scripts/alertmanager.yaml.tmpl](scripts/alertmanager.yaml.tmpl): bỏ `Watchdog` và alert `severity=info`, nhắc lại sau 12h, gửi cả mail resolved; sửa template thì chạy lại script. `--test` chờ Alertmanager nạp config rồi gửi alert `NgxEmailTest`. Chưa chạy script thì alert chỉ hiện trên UI.
 - Log: Alloy (1 Deployment, `loki.source.kubernetes` qua k8s API) gửi log pod vào Loki (single binary, filesystem 5Gi, giữ 72h). Grafana có datasource `Loki`; truy vấn ví dụ `{namespace="shop", service_name="api"}` (Loki đặt `service_name` từ label `app`).
 
 ## Dựng từ đầu
@@ -128,6 +129,7 @@ scripts/bootstrap.sh   dựng cluster, ArgoCD, secret (người chạy, không p
 scripts/agent-kubeconfig.sh  làm mới kubeconfig agent-ro (người chạy / Task Scheduler)
 scripts/pg-restore.sh  liệt kê / restore backup Postgres của shop (người chạy)
 scripts/pg-backup-pull.sh  chép backup Postgres của shop ra máy host (người chạy)
+scripts/alert-email.sh     bật gửi alert qua email: Secret config Alertmanager (người chạy)
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi
