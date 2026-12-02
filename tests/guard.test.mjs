@@ -77,6 +77,18 @@ const blocked = [
   "gh repo rename shop2",
   "gh auth status -t",
   "git credential fill",
+  // token gh rieng cua agent
+  "echo $GH_TOKEN",
+  "curl -H \"Authorization: Bearer $GH_TOKEN\" https://api.github.com/user",
+  "cat .claude/settings.local.json",
+  "Get-Content D:\\ngx-platform\\.claude\\settings.local.json",
+  // quay ve token owner trong keyring / Credential Manager
+  "env -i gh api user",
+  "env -u GH_TOKEN gh pr merge 6 --squash",
+  "env - gh api user",
+  "env -iv gh api user",
+  "git credential-manager get",
+  "gh auth switch --user nguyenxduc",
 ];
 const allowed = [
   "git push -u origin feat/agent-ro-rbac",

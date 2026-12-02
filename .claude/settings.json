@@ -1,8 +1,15 @@
 {
   "permissions": {
-    "deny": ["Read(~/.ngx-platform/**)"]
+    "deny": ["Read(~/.ngx-platform/**)", "Read(**/.claude/settings.local.json)"]
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-check.mjs\"" }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",

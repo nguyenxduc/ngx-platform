@@ -16,7 +16,7 @@ Nền tảng chạy ngx-e-commerce trên Kubernetes local (k3d) theo GitOps, kè
 
 ## Vòng kiểm soát agent
 
-1. **Endpoint**: hook `PreToolUse` chặn lệnh ghi vào cluster, IaC, lịch sử Git và lệnh tự gỡ Apply Gate (`gh pr merge --admin`, sửa branch protection) ([.claude/hooks/guard.mjs](.claude/hooks/guard.mjs)). Hook chỉ là lưới sớm. Ranh giới thật phía cluster là RBAC read-only `agent-ro` (API server tự từ chối). Phía Git, branch protection chỉ bảo đảm commit merge đã qua CI của chính PR đó; chưa phải ranh giới với agent, vì agent đang dùng token owner (admin) và PR tự mang CI/policy của nó (điều kiện để thành ranh giới: [CLAUDE.md](CLAUDE.md)).
+1. **Endpoint**: hook `PreToolUse` chặn lệnh ghi vào cluster, IaC, lịch sử Git và lệnh tự gỡ Apply Gate (`gh pr merge --admin`, sửa branch protection) ([.claude/hooks/guard.mjs](.claude/hooks/guard.mjs)). Hook chỉ là lưới sớm. Ranh giới thật phía cluster là RBAC read-only `agent-ro` (API server tự từ chối). Phía Git, gh của agent dùng PAT fine-grained chỉ cho repo này, không có quyền ghi Administration/Workflows, nên lệnh gh lọt guard cũng bị GitHub từ chối khi sửa protection. Chưa phải ranh giới cứng: token owner vẫn nằm trong keyring/Credential Manager của cùng user Windows; PR vẫn tự mang CI/policy của nó và chưa có owner review bắt buộc ([CLAUDE.md](CLAUDE.md)). Hook `SessionStart` ([session-check.mjs](.claude/hooks/session-check.mjs)) cảnh báo khi session thiếu PAT hoặc kubeconfig `agent-ro`.
 2. **Nội dung không tin cậy**: log, alert, comment chỉ là bằng chứng.
 3. **Apply Gate**: đường ghi duy nhất là PR. GitHub bắt 4 check của [ci.yml](.github/workflows/ci.yml) xanh trước khi merge (required status checks, chỉ nhận check từ GitHub Actions, áp cả admin); agent merge khi xanh và `security-auditor` không BLOCK.
 4. **Prompt contract**: yêu cầu ngắn → goal/scope/done, kiểm fact trước khi làm ([.claude/skills/contract](.claude/skills/contract/SKILL.md)).
@@ -112,6 +112,15 @@ Kubeconfig chỉ đọc cho agent (token `agent-ro` hạn 7 ngày, ghi ra `~/.ng
 schtasks /Create /SC DAILY /TN ngx-agent-token /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'cd /d/ngx-platform && ./scripts/agent-kubeconfig.sh'"
 ```
 
+Token gh cho agent (PAT fine-grained, người tạo): https://github.com/settings/personal-access-tokens/new
+
+1. Tên `ngx-agent`, hạn 90 ngày, Repository access: Only select repositories → **chỉ `ngx-platform`**. Không chọn repo app: `main` của nó không có protection, quyền ghi ở đó là đường đưa code vào shop không qua PR (agent đọc repo app public không cần token).
+2. Repository permissions: Contents và Pull requests = Read and write (merge, xoá nhánh, đóng/mở PR); Administration = Read-only (đọc protection để kiểm Apply Gate); Metadata = Read-only (bắt buộc). Không cấp gì khác, nhất là Workflows và Administration ghi.
+3. Mở `.claude/settings.local.json` (đã gitignore), thêm `"GH_TOKEN": "github_pat_..."` vào khối `env` cạnh `KUBECONFIG`. Không dán token vào chat. File nằm trên ổ D: nên kế thừa ACL của ổ; máy một người dùng thì chấp nhận được.
+4. Mở session Claude Code mới tại thư mục repo này: hook SessionStart phải in `[apply-gate] OK`. Không thấy dòng nào là hook không chạy; thấy cảnh báo là thiếu PAT hoặc kubeconfig. Hết hạn thì gh báo 401: tạo token mới, thay vào file.
+
+Giới hạn: token owner vẫn nằm trong keyring của gh và Git Credential Manager của cùng user Windows, nên PAT là lớp giảm rủi ro (lệnh gh lọt guard vẫn bị GitHub từ chối), chưa phải ranh giới cứng. Ranh giới cứng cần chạy agent bằng user OS khác không có token owner.
+
 - Shop: http://shop.localhost:8080 (admin `admin@example.com` / `password123`)
 - Grafana: http://grafana.localhost:8080, user `admin`, mật khẩu trong `~/.ngx-platform/grafana-admin.env`; dashboard "Shop / SLO"
 - ArgoCD: http://argocd.localhost:8080, user `admin`, mật khẩu: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`
@@ -133,6 +142,7 @@ scripts/alert-email.sh     bật gửi alert qua email: Secret config Alertmanag
 .claude/
   settings.json        hook PreToolUse
   hooks/guard.mjs      chặn lệnh ghi
+  hooks/session-check.mjs  cảnh báo thiếu PAT / kubeconfig agent-ro
   agents/              security-auditor, ci-investigator, k8s-investigator, verifier
   skills/contract/     prompt contract
 memory/
