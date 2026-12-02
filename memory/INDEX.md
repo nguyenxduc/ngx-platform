@@ -57,6 +57,7 @@
 
 ## monitoring
 
+- 2026-12-02 [gotcha] Alertmanager SMTP lỗi chỉ nằm trong log pod (WARN Notify attempt failed); 535 BadCredentials = địa chỉ gửi khác tài khoản tạo App Password hoặc gõ sai. alert-email.sh --test giờ chờ reload sau lần Secret đổi nội dung (managedFields time) rồi đọc log.
 - 2026-11-26 [note] Grafana admin o ~/.ngx-platform/grafana-admin.env; Prometheus nhan moi ServiceMonitor/PrometheusRule (selectorNilUsesHelmValues=false).
 
 ## scripts
