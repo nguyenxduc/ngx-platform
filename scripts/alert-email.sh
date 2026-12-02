@@ -51,17 +51,34 @@ kubectl -n "$NS" create secret generic alertmanager-email --from-file=alertmanag
   --dry-run=client -o yaml | kubectl apply --server-side --field-manager=alert-email -f -
 
 if [ "${1:-}" = --test ]; then
-  AM=(kubectl -n "$NS" exec alertmanager-monitoring-kube-prometheus-alertmanager-0 -c alertmanager --
-    amtool --alertmanager.url=http://localhost:9093)
+  POD=alertmanager-monitoring-kube-prometheus-alertmanager-0
+  EXEC=(kubectl -n "$NS" exec "$POD" -c alertmanager --)
+  # Doi Alertmanager nap config sau lan cuoi Secret doi noi dung (apply khong doi gi thi moc nay
+  # giu nguyen), khong thi alert thu di bang config cu, mat khau cu. Hai moc cung dong ho cluster.
+  changed="$(kubectl -n "$NS" get secret alertmanager-email \
+    -o jsonpath='{.metadata.managedFields[?(@.manager=="alert-email")].time}')"
+  changed="$(date -d "${changed:?khong doc duoc managedFields cua Secret}" +%s)"
+  reloaded() { "${EXEC[@]}" wget -qO- http://localhost:9093/metrics 2>/dev/null \
+    | awk '/^alertmanager_config_last_reload_success_timestamp_seconds/ {printf "%d", $2}' || true; }
   # Kubelet cap nhat Secret mount sau toi ~1-2 phut, roi config-reloader moi nap lai.
-  for _ in $(seq 1 36); do
-    "${AM[@]}" config show 2>/dev/null | grep -q 'name: email' && break
-    sleep 5
-  done
+  for _ in $(seq 1 36); do [ "$(reloaded)" -ge "$changed" ] 2>/dev/null && break; sleep 5; done
+  [ "$(reloaded)" -ge "$changed" ] 2>/dev/null \
+    || { echo "Sau 3 phut Alertmanager chua nap config moi: xem log pod alertmanager." >&2; exit 1; }
+  AM=("${EXEC[@]}" amtool --alertmanager.url=http://localhost:9093)
   "${AM[@]}" config show | grep -q 'name: email' \
-    || { echo "Sau 3 phut Alertmanager chua nap config email: xem log pod alertmanager." >&2; exit 1; }
+    || { echo "Config dang chay khong co receiver email." >&2; exit 1; }
   "${AM[@]}" alert add NgxEmailTest severity=warning \
     --annotation=summary="Thu email alert tu ngx-platform" \
     --end="$(date -u -d '+10 minutes' +%Y-%m-%dT%H:%M:%SZ)"
-  echo "Da gui alert NgxEmailTest: mail toi trong ~1 phut, mail 'resolved' sau 10 phut."
+  # group_wait 30s: sau ~45s lan gui dau da xong; loi SMTP chi nam trong log Alertmanager.
+  echo "Da gui alert NgxEmailTest, doi 45s xem Alertmanager gui mail co loi khong..."
+  sleep 45
+  err="$(kubectl -n "$NS" logs "$POD" -c alertmanager --since=60s | grep NgxEmailTest | grep -o 'err="[^"]*' | tail -1 || true)"
+  if [ -n "$err" ]; then
+    err="${err#err=\"}"
+    echo "Gui mail loi: ${err%\\}" >&2
+    echo "535 = sai dia chi gui hoac App Password: xoa $(cygpath -w "$ENV_FILE" 2>/dev/null || echo "$ENV_FILE") roi chay lai." >&2
+    exit 1
+  fi
+  echo "Khong thay loi gui: xem hop thu (ca Spam). Mail 'resolved' sau 10 phut."
 fi
