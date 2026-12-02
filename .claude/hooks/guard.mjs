@@ -13,7 +13,10 @@ const RULES = [
   { re: /\bhelm\b[^\n]*\s(install|upgrade|uninstall|delete|rollback)\b/, why: "helm ghi trực tiếp bị cấm. Release do ArgoCD quản lý." },
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform ghi trạng thái bị cấm. Chỉ được plan; người chạy apply." },
   { re: /\bargocd\b[^\n]*\sapp\s+(delete|sync|set|rollback|patch)\b/, why: "argocd thao tác ghi bị cấm. Đổi qua Git, không qua CLI." },
-  { re: /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull)\.sh\b/i, why: "Script này dùng kubeconfig admin; người chạy, không phải agent." },
+  { re: /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull|alert-email)\.sh\b/i, why: "Script này dùng kubeconfig admin; người chạy, không phải agent." },
+  // shortcut: xet tung doan lenh, nen `cd ~/.ngx-platform && cat x.env` lot; chan chinh la deny
+  // Read(~/.ngx-platform/**) trong settings.json va RBAC agent-ro (khong doc Secret).
+  { re: /\.ngx-platform\b[\s\S]*\.env\b|\.env\b[\s\S]*\.ngx-platform\b/i, why: "File .env trong ~/.ngx-platform chứa mật khẩu (DB, SMTP, Grafana): agent không đọc." },
   { re: /\bgh\b[^\n]*\bpr\s+merge\b[^\n]*\s--admin\b/, why: "gh pr merge --admin bỏ qua branch protection (Apply Gate). Chờ CI xanh rồi merge thường." },
   { re: /\bgh\b[^\n]*\brepo\s+edit\b[^\n]*\s--(visibility|default-branch)\b/, why: "Không đổi visibility/default branch: repo private trên gói Free không còn branch protection." },
   { re: /\bgh\b[^\n]*\bauth\s+token\b|\bgh\b[^\n]*\bauth\s+status\b[^\n]*\s(-t|--show-token)\b|\bgit\b[^\n]*\bcredential\s+fill\b/, why: "Không lấy token gh ra dùng ở tool khác: gọi gh trực tiếp để hook còn xét được lệnh." },

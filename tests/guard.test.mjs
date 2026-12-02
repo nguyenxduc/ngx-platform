@@ -45,6 +45,9 @@ const blocked = [
   "bash scripts/bootstrap.sh",
   "echo restore | ./scripts/pg-restore.sh ecommerce-20261201T193000Z.dump",
   "./scripts/pg-backup-pull.sh ~/ngx-backups",
+  "./scripts/alert-email.sh --test",
+  "cat ~/.ngx-platform/alertmanager-email.env",
+  "node scripts/alertmanager-config.mjs $HOME/.ngx-platform/alertmanager-email.env",
   "bash scripts/PG-RESTORE.SH x", // NTFS khong phan biet hoa thuong
   // tự gỡ Apply Gate: merge bỏ qua protection, sửa protection/ruleset
   "gh pr merge 6 --squash --admin",
@@ -79,6 +82,7 @@ const allowed = [
   "git push -u origin feat/agent-ro-rbac",
   "git push --force-with-lease origin feat/x",
   "kubectl get pods -A --context agent-ro",
+  "cat .env.example",
   "kubectl describe deploy api -n shop --context agent-ro",
   "kubectl logs deploy/api --tail=100 --context agent-ro",
   "kubectl rollout status deploy/api --context=agent-ro",
