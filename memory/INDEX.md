@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->
 
-## Security pins (7) — đọc trước mọi việc
+## Security pins (8) — đọc trước mọi việc
 
 - [k8s] Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync.
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
@@ -11,6 +11,7 @@
 - [kyverno] Namespace shop: Kyverno Enforce verify chu ky image app (devsecops.yml@refs/heads/main). Image moi phai di qua pipeline; registry local khong con chay duoc trong shop.
 - [ci] Image công cụ trong docker run/services/container pin tag@sha256 (index digest), bump tay cả hai. Không chạy action/binary bên thứ ba trong job giữ token ghi (promote tách job verify).
 - [harness] ~/.ngx-platform chứa mật khẩu (env DB/SMTP/Grafana) và deploy key: settings.json deny Read(~/.ngx-platform/**), guard chặn lệnh nhắc .ngx-platform + .env. Guard xét từng đoạn lệnh (cd && cat lọt), chỉ là lưới; Gmail App Password mở được cả hộp thư nên dùng tài khoản gửi riêng.
+- [harness] Agent chỉ an toàn khi session mở tại D:\ngx-platform: hook guard/session-check và env PAT gh (không ghi Administration/Workflows) + KUBECONFIG agent-ro nạp từ .claude của repo này. Session mở từ repo app không có. session-check không in OK thì không merge.
 
 ## agent
 
