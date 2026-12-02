@@ -63,6 +63,7 @@
 
 ## shop
 
+- 2026-12-02 [gotcha] Kubelet rút hai dấu dollar liền nhau thành một trong command/args container, kể cả JS lồng bên trong: verifier SCRAM hỏng, Postgres coi là mật khẩu thường, shop_app không login được. Job migrate giờ tự login thử trước wave 2. Script trong manifest phải test trên cluster scratch, sh tay không lộ.
 - 2026-12-01 [gotcha] CREATE INDEX IF NOT EXISTS vẫn đòi quyền owner bảng (kiểm trước IF NOT EXISTS). App chạy DDL lúc khởi động thì api không dùng được role chỉ DML; DDL phải nằm trong migration (app 9b17b7f). Pod mới còn thua race kube-router ~1s nên startup task nối DB ngay có thể fail.
 - 2026-12-01 [gotcha] pg_restore chạy search_path rỗng: hàm dùng trong index/generated column phải ghi rõ schema (public.unaccent), không thì mọi bản dump không restore được. Thử restore thật mới lộ.
 - 2026-11-26 [gotcha] Job (migrate, seed) khong sua duoc spec: khi doi image phai xoa Job cu truoc khi kubectl apply; ArgoCD tu lam nho hook BeforeHookCreation.

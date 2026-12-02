@@ -46,12 +46,13 @@ spec:
               esac
               [ "${#APP_DB_PASSWORD}" -ge 32 ] || { echo "APP_DB_PASSWORD qua ngan (can >= 32 ky tu hex)" >&2; exit 1; }
               # Gui SCRAM verifier, khong gui mat khau: Postgres in ca cau lenh loi ra log (Loki).
+              # Kubelet rut hai dau dollar lien nhau thanh mot trong command (escape bien env): ghep chuoi bang +.
               VERIFIER=$(node -e '
                 const c = require("crypto"), i = 4096, s = c.randomBytes(16);
                 const k = c.pbkdf2Sync(process.env.APP_DB_PASSWORD, s, i, 32, "sha256");
                 const h = (m) => c.createHmac("sha256", k).update(m).digest();
                 const b = (x) => x.toString("base64");
-                console.log(`SCRAM-SHA-256$${i}:${b(s)}$${b(c.createHash("sha256").update(h("Client Key")).digest())}:${b(h("Server Key"))}`);
+                console.log("SCRAM-SHA-256$" + i + ":" + b(s) + "$" + b(c.createHash("sha256").update(h("Client Key")).digest()) + ":" + b(h("Server Key")));
               ')
               node_modules/.bin/prisma db execute --stdin --schema prisma/schema.prisma <<SQL
               DO \$\$
@@ -76,6 +77,10 @@ spec:
               GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shop_app;
               GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO shop_app;
               REVOKE ALL ON TABLE _prisma_migrations FROM shop_app;
+              SQL
+              # Tu kiem: shop_app dang nhap duoc thi hook moi xong, sync moi sang wave 2 (api/worker).
+              DATABASE_URL="$APP_DATABASE_URL" node_modules/.bin/prisma db execute --stdin --schema prisma/schema.prisma <<'SQL'
+              SELECT 1;
               SQL
           envFrom:
             - configMapRef:
