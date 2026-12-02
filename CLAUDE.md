@@ -22,7 +22,7 @@ Repo GitOps + hạ tầng + harness agent cho app ngx-e-commerce (repo riêng, c
 | `verifier` | Sau khi merge + ArgoCD sync: Synced/Healthy, pod Ready, không vi phạm Kyverno | Chỉ đọc, context `agent-ro` |
 | `Explore` (built-in) | Tìm kiếm cơ học nhiều file | Chỉ đọc |
 
-Việc cần ý định hoặc phán đoán của user thì làm ở main thread, không giao subagent.
+Việc cần ý định hoặc phán đoán của user thì làm ở main thread, không giao subagent. Sự cố (alert firing, app Degraded/OutOfSync, pod lỗi): theo skill `incident`, kết thúc bằng postmortem trong `docs/incidents/`.
 
 ## Memory
 
