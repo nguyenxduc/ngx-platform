@@ -6,6 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "alertmanager.yaml.tmpl");
 export const KEYS = ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "ALERT_EMAIL_TO"];
+// Tuy chon: token Bearer cho webhook toi scripts/agent-runner.mjs. Khong co thi render bo khoi webhook, chi gui email.
+// Tao: node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+export const TOKEN_RE = /^[\w-]{32,}$/;
+const WEBHOOK = /^ *# agent-webhook start[\s\S]*?^ *# agent-webhook end.*\n/m;
 
 export function parseEnv(text) {
   return Object.fromEntries(
@@ -22,9 +26,14 @@ export function render(env, template = readFileSync(TEMPLATE, "utf8")) {
   if (!/^[\w.-]+:\d+$/.test(env.SMTP_HOST)) throw new Error("SMTP_HOST phai dang host:port (vd smtp.gmail.com:587)");
   for (const k of ["SMTP_USER", "ALERT_EMAIL_TO"])
     if (!/^[^\s@]+@[^\s@]+$/.test(env[k])) throw new Error(`${k} khong phai dia chi email`);
+  const token = env.AGENT_WEBHOOK_TOKEN;
+  if (token && !TOKEN_RE.test(token)) throw new Error("AGENT_WEBHOOK_TOKEN phai >= 32 ky tu [A-Za-z0-9_-]");
+  const values = Object.fromEntries(KEYS.map((k) => [k, env[k]]));
+  if (token) values.AGENT_WEBHOOK_TOKEN = token;
+  else template = template.replace(WEBHOOK, "");
   return template.replace(/__([A-Z_]+)__/g, (m, k) => {
-    if (!KEYS.includes(k)) throw new Error(`placeholder la: ${m}`);
-    return JSON.stringify(env[k]);
+    if (!(k in values)) throw new Error(`placeholder la: ${m}`);
+    return JSON.stringify(values[k]);
   });
 }
 

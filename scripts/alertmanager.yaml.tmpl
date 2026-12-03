@@ -23,10 +23,22 @@ route:
       matchers: ['severity = "info"']
 receivers:
   - name: "null"
+  # Ten "email" giu nguyen: alert-email.sh --test kiem config dang chay co receiver nay.
   - name: email
     email_configs:
       - to: __ALERT_EMAIL_TO__
         send_resolved: true
+    # agent-webhook start: chi co khi file env co AGENT_WEBHOOK_TOKEN (render bo khoi nay neu khong).
+    # scripts/agent-runner.mjs tren may host: k8s-investigator dieu tra, mo GitHub issue, resolved thi dong.
+    # Runner khong chay thi Alertmanager chi log loi webhook, email van gui.
+    webhook_configs:
+      - url: http://host.k3d.internal:9099/alert
+        send_resolved: true
+        max_alerts: 20
+        http_config:
+          authorization:
+            credentials: __AGENT_WEBHOOK_TOKEN__
+    # agent-webhook end
 # Giong mac dinh cua kube-prometheus-stack: alert nang hon chan alert nhe cung ten, cung namespace.
 inhibit_rules:
   - source_matchers: ['severity = "critical"']
