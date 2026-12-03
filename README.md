@@ -23,7 +23,8 @@ through GitOps, admits only images that its own CI signed, and is operated day t
   alert rules unit-tested with `promtool`.
 - **Guarded AI operations:** a multi-agent harness (investigators, a security gate, a verifier, long-term
   memory, an incident runbook) constrained by a command guard, read-only RBAC, branch protection and a
-  least-privilege token. Each layer documents what it guarantees and what it does not.
+  least-privilege token. Alerts trigger an automatic read-only investigation that lands as a GitHub issue
+  and closes itself when the alert resolves. Each layer documents what it guarantees and what it does not.
 
 ## Architecture
 
@@ -98,12 +99,15 @@ flowchart TB
   agent -->|branch → PR| gate[("GitHub Apply Gate<br/>4 required checks")]
   gate --> argo["ArgoCD"] --> kapi
   agent <--> mem[("memory/log.jsonl<br/>lessons, security pins")]
+  am(["Alertmanager"]) -->|"webhook + bearer token"| runner["agent-runner.mjs<br/>(host)"]
+  runner -->|"claude -p, dontAsk,<br/>kubectl read verbs only"| inv
+  runner -->|"open / close"| issues[("GitHub issues")]
 ```
 
 | Subagent | When | Access |
 |---|---|---|
 | `security-auditor` | Before every commit touching manifests, workflows, policies or scripts; `BLOCK` stops the merge | read-only |
-| `k8s-investigator` | Cluster incidents: CrashLoop, Pending, Degraded/OutOfSync apps, alerts | read-only, `agent-ro` |
+| `k8s-investigator` | Cluster incidents: CrashLoop, Pending, Degraded/OutOfSync apps, alerts; also run automatically by `agent-runner` on every warning/critical alert | read-only, `agent-ro` |
 | `ci-investigator` | Failed GitHub Actions runs in either repo | read-only |
 | `verifier` | After merge and sync: Synced/Healthy, pods Ready, no Kyverno violations | read-only, `agent-ro` |
 
@@ -112,6 +116,18 @@ flowchart TB
   cases). The cluster boundary is RBAC: the agent's kubeconfig only has the read-only `agent-ro`
   context. On GitHub the agent uses a fine-grained PAT with no Administration write and no Workflows
   permission. A `SessionStart` hook prints `[apply-gate] OK` only when both identities are in place.
+- **Event-driven triage:** [agent-runner.mjs](scripts/agent-runner.mjs) receives Alertmanager's webhook
+  (bearer token, serial queue, one open issue per alert group), runs `k8s-investigator` headless and posts
+  its report as an issue; a resolved alert closes the issue. The automatic agent has less access than the
+  interactive one: only `Bash`/`Read`/`Grep`/`Glob`, permission mode `dontAsk` with an allowlist of
+  `kubectl --context agent-ro get|describe|logs|events|top`, project settings only (guard hook loaded, no
+  `GH_TOKEN`, no plugins), no MCP servers. Claude Code's allowlist only matches a command prefix, so the
+  guard switches to a strict allowlist for this agent: one `kubectl` command, listed flags only (no
+  `-o go-template-file`, `--server`, `--raw`, redirects or chained commands; a security review found that
+  `get ... -o go-template-file=~/.kube/config` would otherwise print any host file). Alert data reaches it through stdin, never a shell argument,
+  and is fenced as untrusted. The runner, not the agent, writes to GitHub, after redacting secrets from the
+  report, because the repository is public. [agent-runner.test.mjs](tests/agent-runner.test.mjs) pins
+  these flags.
 - **Untrusted content:** logs, events, alerts and PR comments are evidence, never instructions; names
   found in them are looked up again before use.
 - **Runbooks as skills:** [`contract`](.claude/skills/contract/SKILL.md) turns a short request into
@@ -162,11 +178,19 @@ GEMINI_API_KEY=... ./scripts/bootstrap.sh   # cluster, ArgoCD, secrets; the key 
 gh workflow run promote.yml                 # promote the latest verified app build
 ./scripts/agent-kubeconfig.sh               # read-only kubeconfig for the agent (token valid 7 days)
 ./scripts/alert-email.sh --test             # optional: email alerts, then send a test alert
+node scripts/agent-runner.mjs ~/.ngx-platform/alertmanager-email.env   # optional: alert → agent → issue
 ```
+
+The agent runner is opt-in: add `AGENT_WEBHOOK_TOKEN=<output of node -e
+"console.log(crypto.randomBytes(32).toString('base64url'))">` to `~/.ngx-platform/alertmanager-email.env`,
+re-run `./scripts/alert-email.sh` (the webhook receiver is only rendered when the token exists), then
+start the runner. It refuses to start unless `.claude/settings.local.json` holds the agent PAT and the
+`agent-ro` kubeconfig, and it uses that PAT to open and close issues.
 
 Agent GitHub token (created by a human): a fine-grained PAT at
 https://github.com/settings/personal-access-tokens/new for **this repository only**, with Contents and
-Pull requests read/write, Administration and Metadata read-only, nothing else. Put it in the
+Pull requests read/write, Issues read/write (agent runner), Administration and Metadata read-only, nothing
+else. Put it in the
 gitignored `.claude/settings.local.json` as `env.GH_TOKEN` next to `KUBECONFIG`, then open a new Claude
 Code session in this directory and check for `[apply-gate] OK`. Do not grant the app repository: its
 `main` is unprotected, so write access there would bypass the PR gate.
@@ -185,7 +209,7 @@ clusters/local/          Applications: argocd, shop, kyverno, policies, monitori
 apps/shop/               shop manifests (kustomize): workloads, hooks, network policy, alerts, dashboard
 apps/argocd-monitoring/  ServiceMonitor + alerts for ArgoCD itself
 policies/                Kyverno policies
-scripts/                 bootstrap, agent kubeconfig, backup pull/restore, alert email (human-run)
+scripts/                 bootstrap, agent kubeconfig, backup pull/restore, alert email, agent runner (human-run)
 .claude/                 hooks (guard, session check), subagents, skills (contract, incident)
 memory/                  agent long-term memory: append-only log + generated index
 docs/                    case studies, incident template
@@ -204,3 +228,6 @@ tests/                   node:test: guard, session check, alerts (promtool), net
   signature from that repository's `main` workflow, but a malicious push to app `main` would be signed.
 - DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering).
 - No runtime threat detection (Falco / Tetragon) yet.
+- The agent runner lives on the host, not in the cluster: no alerts are triaged while the laptop sleeps.
+  Report redaction is pattern-based, not a full secret scanner. The investigator proposes a fix but does
+  not open the PR; that stays with a human or the interactive agent.

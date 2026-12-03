@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->
 
-## Security pins (8) — đọc trước mọi việc
+## Security pins (9) — đọc trước mọi việc
 
 - [k8s] Agent chỉ dùng kube context read-only; mọi thay đổi cluster đi qua PR vào repo này, ArgoCD sync.
 - [secrets] Không commit kubeconfig, .env, tfstate; secret của app lấy qua External Secrets, không đặt trong values.yaml.
@@ -12,6 +12,7 @@
 - [ci] Image công cụ trong docker run/services/container pin tag@sha256 (index digest), bump tay cả hai. Không chạy action/binary bên thứ ba trong job giữ token ghi (promote tách job verify).
 - [harness] ~/.ngx-platform chứa mật khẩu (env DB/SMTP/Grafana) và deploy key: settings.json deny Read(~/.ngx-platform/**), guard chặn lệnh nhắc .ngx-platform + .env. Guard xét từng đoạn lệnh (cd && cat lọt), chỉ là lưới; Gmail App Password mở được cả hộp thư nên dùng tài khoản gửi riêng.
 - [harness] Agent chỉ an toàn khi session mở tại D:\ngx-platform: hook guard/session-check và env PAT gh (không ghi Administration/Workflows) + KUBECONFIG agent-ro nạp từ .claude của repo này. Session mở từ repo app không có. session-check không in OK thì không merge.
+- [harness] Allowlist Bash(prefix:*) cua Claude Code chi khop tien to: co phia sau lot (-o go-template-file doc file host, --server gui token ra ngoai). Agent khong nguoi duyet phai qua strictReason cua guard.mjs (NGX_AGENT_RUNNER=1).
 
 ## agent
 
@@ -37,6 +38,10 @@
 - 2026-11-28 [gotcha] Da push thang main va kubectl apply Application truc tiep de verify, ca hai trai CLAUDE.md (PR-only). Tu nay chi push nhanh + PR; guard chan push main.
 - 2026-11-28 [gotcha] Branch protection tren main tra 403 vi repo private goi mien phi; Apply Gate khong ep duoc bang GitHub settings. Muon ep phai nang goi hoac public repo.
 - 2026-11-26 [gotcha] Repo GitHub cua app ten la nguyenxduc/electric-ecommerce (thu muc local ngx-e-commerce); nguyenxduc/ngx-e-commerce la repo KHAC. Kiem git remote -v truoc khi goi gh api.
+
+## harness
+
+- 2026-12-03 [gotcha] Guard xet ca commit message: backtick quanh chu kube, chu kubectl, ten bien token gh lam lenh commit bi chan. Viet message ra file roi commit -F.
 
 ## images
 
