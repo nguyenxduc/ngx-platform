@@ -18,7 +18,7 @@ Repo GitOps + hạ tầng + harness agent cho app ngx-e-commerce (repo riêng, c
 |---|---|---|
 | `security-auditor` | Trước mọi commit đụng manifest, chart, policy, workflow, script | Chỉ đọc |
 | `ci-investigator` | CI đỏ ở repo này hoặc ngx-e-commerce | Chỉ đọc |
-| `k8s-investigator` | Sự cố cluster: pod lỗi, ArgoCD OutOfSync/Degraded, alert | Chỉ đọc, context `agent-ro` |
+| `k8s-investigator` | Sự cố cluster: pod lỗi, ArgoCD OutOfSync/Degraded, alert. Cũng chạy tự động qua `scripts/agent-runner.mjs` (người chạy) khi alert warning/critical, kết quả thành GitHub issue | Chỉ đọc, context `agent-ro` |
 | `verifier` | Sau khi merge + ArgoCD sync: Synced/Healthy, pod Ready, không vi phạm Kyverno | Chỉ đọc, context `agent-ro` |
 | `Explore` (built-in) | Tìm kiếm cơ học nhiều file | Chỉ đọc |
 

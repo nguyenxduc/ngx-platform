@@ -75,6 +75,49 @@ function segmentReason(seg) {
   return null;
 }
 
+// Agent tự động của scripts/agent-runner.mjs (runner đặt env NGX_AGENT_RUNNER=1; agent không đổi được env
+// của hook). Không người duyệt và đầu vào là log/alert không tin cậy, nên allowlist thay cho blocklist:
+// đúng một lệnh kubectl đọc qua agent-ro, chỉ cờ trong danh sách. Cờ đọc file (-o go-template-file,
+// --template, -f, -k), đổi đích (--server, --token, --kubeconfig, --raw) và redirect/biến/xuống dòng đều bị từ chối.
+const STRICT_CHARS = /^[\w./:=, -]+$/;
+const STRICT_VERBS = new Set(["get", "describe", "logs", "events", "top"]);
+const NAME = /^[\w./:-]+$/;
+// Giá trị không bắt đầu bằng "-": không phụ thuộc cách kubectl (pflag) nuốt token sau cờ.
+const VALUE = /^[\w./:=,][\w./:=,-]*$/;
+const OUTPUT = /^(wide|yaml|json|name)$/;
+const STRICT_FLAGS = {
+  "-n": VALUE, "--namespace": VALUE, "-l": VALUE, "--selector": VALUE, "--field-selector": VALUE,
+  "-c": VALUE, "--container": VALUE, "--for": VALUE, "--types": VALUE, "--sort-by": VALUE,
+  "-o": OUTPUT, "--output": OUTPUT, "--tail": /^-?\d+$/, "--since": /^\d+[smh]$/,
+  "-A": null, "--all-namespaces": null, "-p": null, "--previous": null, "--all-containers": null,
+  "--timestamps": null, "--show-labels": null, "--containers": null,
+};
+const STRICT_WHY = "Agent tự động chỉ chạy một lệnh: kubectl --context agent-ro get|describe|logs|events|top <tài nguyên> [cờ trong allowlist].";
+
+export function strictReason(command) {
+  const cmd = command.trim();
+  if (!STRICT_CHARS.test(cmd)) return `${STRICT_WHY} Không dấu nháy, redirect, biến, nhiều lệnh.`;
+  const t = cmd.split(/ +/);
+  if (t[0] !== "kubectl" || t[1] !== "--context" || t[2] !== "agent-ro" || !STRICT_VERBS.has(t[3])) return STRICT_WHY;
+  for (let i = 4; i < t.length; i++) {
+    if (!t[i].startsWith("-")) {
+      if (!NAME.test(t[i])) return `${STRICT_WHY} Tên tài nguyên không hợp lệ: ${t[i]}`;
+      continue;
+    }
+    const eq = t[i].indexOf("=");
+    const flag = eq < 0 ? t[i] : t[i].slice(0, eq);
+    if (!Object.hasOwn(STRICT_FLAGS, flag)) return `${STRICT_WHY} Cờ ${flag} không nằm trong allowlist.`;
+    const re = STRICT_FLAGS[flag];
+    if (re === null) {
+      if (eq >= 0) return `${STRICT_WHY} Cờ ${flag} không nhận giá trị.`;
+      continue;
+    }
+    const v = eq < 0 ? t[++i] : t[i].slice(eq + 1);
+    if (v === undefined || !re.test(v)) return `${STRICT_WHY} Giá trị cờ ${flag} không hợp lệ.`;
+  }
+  return null;
+}
+
 export function check(command) {
   // Nối dòng tiếp (bash `\`, PowerShell backtick) trước khi tách: không thì cờ ở dòng sau lọt.
   const flat = command.replace(/[\\`]\r?\n/g, " ");
@@ -98,9 +141,14 @@ async function main() {
   try {
     command = JSON.parse(raw)?.tool_input?.command ?? "";
   } catch {
-    return; // input lạ: không chặn nhầm, để lớp khác xử lý
+    // input lạ: không chặn nhầm, để lớp khác xử lý; trừ agent tự động, ở đó hook là lớp chặn chính.
+    if (process.env.NGX_AGENT_RUNNER === "1") {
+      process.stderr.write("[apply-gate] Không đọc được input của hook: agent tự động bị chặn.\n");
+      process.exit(2);
+    }
+    return;
   }
-  const why = check(command);
+  const why = (process.env.NGX_AGENT_RUNNER === "1" && strictReason(command)) || check(command);
   if (why) {
     process.stderr.write(`[apply-gate] ${why}\nLệnh bị từ chối là quyết định cuối: không viết lại, không tách lệnh, không đổi tool. Báo cho người dùng.\n`);
     process.exit(2);

