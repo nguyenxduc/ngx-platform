@@ -11,7 +11,8 @@ kubeAPI:
 servers: 1
 agents: 1
 ports:
-  - port: 8080:80
+  # Chi localhost: 0.0.0.0 mo shop/Grafana/ArgoCD ra LAN (dung Host header). Doi tu cluster tao lai.
+  - port: 127.0.0.1:8080:80
     nodeFilters:
       - loadbalancer
 registries:
