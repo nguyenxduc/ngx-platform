@@ -1,5 +1,5 @@
-# Chi cho phep image tu nguon da biet. Image ngoai danh sach (ke ca registry local
-# dung de thu) khong qua verify chu ky, nen phai chan han o day.
+# Allow images only from known sources. Images outside the list (including the local registry
+# used for testing) skip signature verification, so they must be blocked outright here.
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
@@ -23,4 +23,4 @@ spec:
         variables.allContainers.all(c,
           c.image.startsWith('ghcr.io/nguyenxduc/electric-ecommerce-') ||
           c.image.startsWith('pgvector/pgvector:'))
-      message: "Image phai la ghcr.io/nguyenxduc/electric-ecommerce-* hoac pgvector/pgvector:*."
+      message: "Image must be ghcr.io/nguyenxduc/electric-ecommerce-* or pgvector/pgvector:*."

@@ -1,4 +1,4 @@
-# Mot origin: SPA o /, API va Socket.IO vao api. Frontend build voi VITE_API_BASE_URL=/api.
+# Single origin: SPA at /, API and Socket.IO go to api. The frontend is built with VITE_API_BASE_URL=/api.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

@@ -1,5 +1,5 @@
-# Policy Kyverno. Co the sync truoc khi CRD cua Kyverno san sang: bo qua dry-run
-# va thu lai cho toi khi Kyverno len.
+# Kyverno policies. They may sync before Kyverno's CRDs are ready: skip dry-run
+# and retry until Kyverno is up.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

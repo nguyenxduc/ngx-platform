@@ -1,4 +1,4 @@
-# Loki luu log, 1 binary, filesystem, giu 72h. Alloy (clusters/local/alloy.yaml) day log vao day.
+# Loki stores logs: single binary, filesystem storage, 72h retention. Alloy (clusters/local/alloy.yaml) pushes logs here.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -43,7 +43,7 @@ spec:
               memory: 256Mi
             limits:
               memory: 768Mi
-        # Chi dung 1 binary: tat cac target phan tan (mac dinh SimpleScalable khac 0).
+        # Single binary only: turn off the distributed targets (the SimpleScalable defaults are non-zero).
         write:
           replicas: 0
         read:

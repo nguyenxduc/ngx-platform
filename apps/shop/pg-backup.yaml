@@ -1,14 +1,14 @@
-# Backup logic Postgres hang dem: pg_dump -Fc vao PVC pg-backups, giu 7 ban moi nhat.
-# Chong mat du lieu do migration hong hay xoa nham. KHONG chong mat cluster: PVC nam
-# cung node (local-path). Restore: scripts/pg-restore.sh (nguoi chay).
+# Nightly logical Postgres backup: pg_dump -Fc to PVC pg-backups, keeps the 7 newest.
+# Protects against data loss from a broken migration or accidental deletes. NOT against losing the cluster: the PVC is on
+# the same node (local-path). Restore: scripts/pg-restore.sh (run by a human).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: pg-backups
   annotations:
-    # Go manifest khoi Git (prune) hay xoa Application deu khong duoc xoa cac ban backup.
+    # Neither removing the manifest from Git (prune) nor deleting the Application may delete the backups.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    # local-path bind khi CronJob chay lan dau (02:30); argocd-cm coi Pending la Healthy nho annotation nay.
+    # local-path binds when the CronJob first runs (02:30); argocd-cm treats Pending as Healthy thanks to this annotation.
     ngx-platform/wait-for-first-consumer: "true"
 spec:
   accessModes: ["ReadWriteOnce"]
@@ -46,22 +46,22 @@ spec:
               type: RuntimeDefault
           containers:
             - name: pg-backup
-              # Cung ban voi server (pg15): pg_dump moi hon server thi duoc, cu hon thi khong.
-              # Pin digest: pod nay cam password superuser, tag pg15 troi. Bump tay (ca pg-restore.sh),
-              # giu ban >= 15.14: psql \restrict chan meta-command trong dump khi restore.
+              # Same version as the server (pg15): pg_dump may be newer than the server, never older.
+              # Pinned digest: this pod holds the superuser password and the pg15 tag moves. Bump by hand (pg-restore.sh too),
+              # keep >= 15.14: psql \restrict blocks meta-commands in a dump during restore.
               image: pgvector/pgvector:pg15@sha256:e0b617fffc06dd37323ee99873c7a8683f19f1dce34633670262b0113ce32638
               command:
                 - sh
                 - -c
                 - |
                   set -eu
-                  # Dump chua du lieu khach hang + hash mat khau: chi uid 999 doc duoc.
+                  # Dumps hold customer data + password hashes: readable by uid 999 only.
                   umask 077
-                  # Pod moi: kube-router can ~1s moi mo NetworkPolicy toi postgres.
+                  # New pod: kube-router needs ~1s to open the NetworkPolicy to postgres.
                   for i in $(seq 1 30); do pg_isready -h postgres -q -t 2 && break; sleep 1; done
-                  # Chi xoa .part cu (job loi); .part moi co the cua job chay tay song song.
+                  # Only delete old .part files (failed jobs); a fresh .part may belong to a manual job running in parallel.
                   find /backups -name '*.part' -mmin +60 -delete
-                  # Xoa bot TRUOC khi dump (giu 6, them ban moi = 7): PVC day thi lan sau van dump duoc.
+                  # Prune BEFORE dumping (keep 6, plus the new one = 7): a full PVC still allows the next dump.
                   ls -1t /backups/ecommerce-*.dump 2>/dev/null | tail -n +7 | xargs -r rm -f
                   f="/backups/ecommerce-$(date -u +%Y%m%dT%H%M%SZ).dump"
                   pg_dump -h postgres -U postgres -d ecommerce -Fc -f "$f.part"

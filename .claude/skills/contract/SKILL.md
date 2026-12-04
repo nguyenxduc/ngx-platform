@@ -1,43 +1,43 @@
 ---
 name: contract
-description: Biến một yêu cầu ngắn thành task rõ ràng (goal, input, output, scope, done, non-goals) và kiểm tra các fact trong yêu cầu với trạng thái thật trước khi làm. Dùng ở đầu mọi task trong ngx-platform đụng tới cluster, chart, pipeline, policy, hoặc khi user gõ /contract.
+description: Turns a short request into a clear task (goal, input, output, scope, done, non-goals) and checks the facts in the request against the live state before starting. Use at the start of every ngx-platform task that touches the cluster, charts, pipelines or policies, or when the user types /contract.
 ---
 
 # Prompt contract
 
-Trước khi lập kế hoạch hay sửa gì, viết contract này ra chat (ngắn, mỗi mục 1–2 dòng):
+Before planning or changing anything, write this contract in the chat (short, 1–2 lines per item):
 
 ```
-GOAL:      kết quả user muốn, một câu
-INPUT:     thứ đã có (file, app, namespace, run id…)
-OUTPUT:    thứ sẽ tạo ra (file đổi, PR, báo cáo)
-SCOPE:     được đụng vào đâu
-DONE:      điều kiện kiểm chứng được, kèm lệnh kiểm (vd: `argocd app get shop` = Synced/Healthy)
-NON-GOALS: những gì cố ý không làm lần này
+GOAL:      the result the user wants, one sentence
+INPUT:     what already exists (files, app, namespace, run id…)
+OUTPUT:    what will be produced (changed files, PR, report)
+SCOPE:     what may be touched
+DONE:      a verifiable condition, with the command that checks it (e.g. `argocd app get shop` = Synced/Healthy)
+NON-GOALS: what is deliberately not done this time
 ```
 
-## Kiểm fact trước khi dựa vào
+## Check facts before relying on them
 
-Mỗi tên riêng trong yêu cầu (app, namespace, deployment, nhánh, run id, file) phải được tra lại bằng lệnh đọc, ví dụ `kubectl get deploy -n <ns>`, `argocd app list`, `git ls-files`, `gh run view <id>`. Ghi kết quả dưới contract:
-
-```
-FACTS: ns shop ✓ | deploy api ✓ | app "shop-staging" ✗ không tồn tại (có: shop)
-```
-
-Fact sai thì dừng và hỏi user, không tự đoán thay thế.
-
-## Đọc memory
-
-Đọc `memory/INDEX.md`: mục "Security pins" trước, rồi mục trùng scope của task. Pin nào áp dụng thì nhắc tên nó trong SCOPE hoặc NON-GOALS.
-
-## Đường ghi
-
-Mọi thay đổi lên hệ thống thật đi qua Git: sửa file → security-auditor → commit → PR. Không `kubectl apply`, `helm upgrade`, `terraform apply` trực tiếp (hook sẽ chặn). Ngoại lệ duy nhất: namespace `sandbox`.
-
-## Kết thúc task
-
-Chạy lệnh trong DONE và dán kết quả. Có bài học đáng nhớ (thứ sẽ làm lần sau đỡ mất thời gian) thì ghi:
+Every proper name in the request (app, namespace, deployment, branch, run id, file) must be looked up with a read command, e.g. `kubectl get deploy -n <ns>`, `argocd app list`, `git ls-files`, `gh run view <id>`. Record the results under the contract:
 
 ```
-node scripts/memory.mjs add <security|gotcha|note> <scope> "<một dòng, ≤300 ký tự, không secret>"
+FACTS: ns shop ✓ | deploy api ✓ | app "shop-staging" ✗ does not exist (found: shop)
+```
+
+If a fact is wrong, stop and ask the user; do not guess a replacement.
+
+## Read memory
+
+Read `memory/INDEX.md`: the "Security pins" section first, then the sections matching the task's scope. Name every pin that applies in SCOPE or NON-GOALS.
+
+## Write path
+
+Every change to the real system goes through Git: edit files → security-auditor → commit → PR. No direct `kubectl apply`, `helm upgrade`, `terraform apply` (the hook blocks them). The only exception: namespace `sandbox`.
+
+## End of task
+
+Run the DONE command and paste the result. If there is a lesson worth keeping (something that will save time next time), record it:
+
+```
+node scripts/memory.mjs add <security|gotcha|note> <scope> "<one line, ≤300 characters, no secrets>"
 ```

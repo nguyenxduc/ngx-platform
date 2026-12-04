@@ -1,4 +1,4 @@
-# Prometheus + Grafana + Alertmanager. Chi bat nhung gi chay duoc tren k3s.
+# Prometheus + Grafana + Alertmanager. Only what works on k3s is enabled.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,7 +12,7 @@ spec:
     targetRevision: 94.1.0
     helm:
       valuesObject:
-        # k3s gom control plane vao mot process, cac endpoint nay khong scrape duoc.
+        # k3s runs the control plane in one process, so these endpoints cannot be scraped.
         kubeEtcd:
           enabled: false
         kubeControllerManager:
@@ -23,7 +23,7 @@ spec:
           enabled: false
         grafana:
           admin:
-            # Tao boi scripts/bootstrap.sh (mat khau ngau nhien, ngoai Git).
+            # Created by scripts/bootstrap.sh (random password, outside Git).
             existingSecret: grafana-admin
             userKey: admin-user
             passwordKey: admin-password
@@ -36,7 +36,7 @@ spec:
             dashboards:
               enabled: true
               searchNamespace: ALL
-          # Loki do app logging tao (clusters/local/loki.yaml).
+          # Loki is created by the logging app (clusters/local/loki.yaml).
           additionalDataSources:
             - name: Loki
               type: loki
@@ -45,7 +45,7 @@ spec:
         prometheus:
           prometheusSpec:
             retention: 2d
-            # Nhan ServiceMonitor/PrometheusRule o moi namespace, khong can label cua chart.
+            # Pick up ServiceMonitor/PrometheusRule in every namespace, without the chart's label.
             serviceMonitorSelectorNilUsesHelmValues: false
             podMonitorSelectorNilUsesHelmValues: false
             ruleSelectorNilUsesHelmValues: false
@@ -57,8 +57,8 @@ spec:
                 memory: 1500Mi
         alertmanager:
           alertmanagerSpec:
-            # Config that (SMTP, nguoi nhan) do scripts/alert-email.sh tao tu scripts/alertmanager.yaml.tmpl,
-            # khong nam trong Git. Chua co Secret thi operator dung config toi thieu (khong gui gi).
+            # The real config (SMTP, recipient) is created by scripts/alert-email.sh from scripts/alertmanager.yaml.tmpl,
+            # outside Git. Without the Secret the operator uses a minimal config (sends nothing).
             configSecret: alertmanager-email
             resources:
               requests:

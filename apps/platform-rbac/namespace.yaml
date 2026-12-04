@@ -1,4 +1,4 @@
-# Namespace cua agent: tach khoi shop, chi chua ServiceAccount agent-ro.
+# Namespace for the agent: separate from shop, holds only the agent-ro ServiceAccount.
 apiVersion: v1
 kind: Namespace
 metadata:

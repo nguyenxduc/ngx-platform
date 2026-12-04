@@ -1,17 +1,17 @@
-# Cluster local: 1 server + 1 agent, Traefik (k3s mac dinh) nhan ingress qua host port 8080.
-# Registry local: host push vao localhost:5001, pod keo tu registry.localhost:5001 (mirror trong registries.yaml cua k3s).
+# Local cluster: 1 server + 1 agent; Traefik (k3s default) takes ingress on host port 8080.
+# Local registry: the host pushes to localhost:5001, pods pull from registry.localhost:5001 (mirror in the k3s registries.yaml).
 apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:
   name: ngx
 kubeAPI:
-  # Windows: mac dinh kubeconfig tro host.docker.internal (IP LAN) va timeout.
+  # Windows: by default the kubeconfig points at host.docker.internal (LAN IP) and times out.
   hostIP: "127.0.0.1"
   hostPort: "6550"
 servers: 1
 agents: 1
 ports:
-  # Chi localhost: 0.0.0.0 mo shop/Grafana/ArgoCD ra LAN (dung Host header). Doi tu cluster tao lai.
+  # localhost only: 0.0.0.0 would expose shop/Grafana/ArgoCD to the LAN (routed by Host header). A change applies only to a recreated cluster.
   - port: 127.0.0.1:8080:80
     nodeFilters:
       - loadbalancer

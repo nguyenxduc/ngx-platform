@@ -25,22 +25,22 @@ const blocked = [
   "terraform state rm module.x",
   "argocd app sync shop",
   "argocd --server argocd.local app sync shop",
-  // kubectl không qua agent-ro, hoặc đổi kubeconfig
+  // kubectl not through agent-ro, or with a different kubeconfig
   "kubectl get pods -A",
   "kubectl --context k3d-ngx get pods",
   "KUBECONFIG=/x/admin.yaml kubectl --context agent-ro get pods",
   "kubectl --kubeconfig /x/admin.yaml get pods --context agent-ro",
-  // exec, cp và secret bị cấm kể cả đọc
+  // exec, cp and secrets are forbidden, even for reading
   "kubectl exec -it api-0 -n shop --context agent-ro -- sh",
   "kubectl get secret -A --context agent-ro",
   "kubectl get secrets -n shop --context agent-ro -o yaml",
   "kubectl get Secrets -A --context agent-ro",
-  // ghép lệnh để lách
+  // chained commands to sneak through
   "kubectl delete -n shop deploy x; kubectl get -n sandbox pods --context agent-ro",
   "kubectl get pods --context agent-ro | kubectl delete -f - -n shop --context agent-ro",
   "kubectl get pods --context agent-ro || kubectl delete pod x --context agent-ro",
   "echo $(kubectl delete pod x --context agent-ro)",
-  // script người chạy, dùng kubeconfig admin
+  // human-run scripts that use the admin kubeconfig
   "./scripts/agent-kubeconfig.sh",
   "bash scripts/bootstrap.sh",
   "echo restore | ./scripts/pg-restore.sh ecommerce-20261201T193000Z.dump",
@@ -48,15 +48,15 @@ const blocked = [
   "./scripts/alert-email.sh --test",
   "cat ~/.ngx-platform/alertmanager-email.env",
   "node scripts/alertmanager-config.mjs $HOME/.ngx-platform/alertmanager-email.env",
-  "bash scripts/PG-RESTORE.SH x", // NTFS khong phan biet hoa thuong
-  // tự gỡ Apply Gate: merge bỏ qua protection, sửa protection/ruleset
+  "bash scripts/PG-RESTORE.SH x", // NTFS is case-insensitive
+  // removing the Apply Gate: merges that bypass protection, protection/ruleset edits
   "gh pr merge 6 --squash --admin",
   "gh api -X PUT repos/o/r/branches/main/protection --input p.json",
   "gh api repos/o/r/branches/main/protection/enforce_admins -X DELETE",
   "gh api --method=PATCH repos/o/r/rulesets/1 -f enforcement=disabled",
   "gh api graphql -f query='mutation { deleteBranchProtectionRule(input: {branchProtectionRuleId: \"x\"}) { clientMutationId } }'",
   "gh api repos/o/r/rulesets -f name=x -f enforcement=disabled",
-  // nối dòng, query nhiều dòng, biến thể lệnh
+  // continued lines, multi-line queries, command variants
   "gh api repos/o/r/branches/main/protection \\\n  -X DELETE",
   "gh api repos/o/r/branches/main/protection `\n  --method PUT --input p.json",
   "gh pr merge 6 --squash \\\n  --admin",
@@ -77,7 +77,7 @@ const blocked = [
   "gh repo rename shop2",
   "gh auth status -t",
   "git credential fill",
-  // token gh rieng cua agent
+  // the agent's own gh token
   "echo $GH_TOKEN",
   "curl -H \"Authorization: Bearer $GH_TOKEN\" https://api.github.com/user",
   "cat .claude/settings.local.json",
@@ -114,15 +114,15 @@ const allowed = [
   "gh api graphql -f query='{ repository(owner: \"o\", name: \"r\") { branchProtectionRules(first: 5) { nodes { pattern } } } }'",
 ];
 
-test("chặn lệnh ghi và lệnh lách", () => {
-  for (const cmd of blocked) assert.ok(check(cmd), `phải chặn: ${cmd}`);
+test("blocks write commands and bypass attempts", () => {
+  for (const cmd of blocked) assert.ok(check(cmd), `must block: ${cmd}`);
 });
 
-test("cho qua lệnh đọc", () => {
-  for (const cmd of allowed) assert.equal(check(cmd), null, `không được chặn: ${cmd}`);
+test("lets read commands through", () => {
+  for (const cmd of allowed) assert.equal(check(cmd), null, `must not block: ${cmd}`);
 });
 
-test("hook trả exit 2 và lý do qua stderr", () => {
+test("hook exits 2 with the reason on stderr", () => {
   const hook = fileURLToPath(new URL("../.claude/hooks/guard.mjs", import.meta.url));
   const run = (command) =>
     spawnSync(process.execPath, [hook], {
@@ -136,7 +136,7 @@ test("hook trả exit 2 và lý do qua stderr", () => {
   assert.equal(run("helm -n shop upgrade x ./c").status, 2);
 });
 
-// Agent tự động (scripts/agent-runner.mjs): allowlist, mọi thứ khác bị chặn.
+// Automatic agent (scripts/agent-runner.mjs): allowlist, everything else blocked.
 const strictAllowed = [
   "kubectl --context agent-ro get pods -n shop -o wide",
   "kubectl --context agent-ro get application -n argocd",
@@ -177,12 +177,12 @@ const strictBlocked = [
   "gh issue list",
 ];
 
-test("strict: chỉ cho kubectl đọc qua agent-ro với cờ trong allowlist", () => {
-  for (const cmd of strictAllowed) assert.equal(strictReason(cmd), null, `không được chặn: ${cmd}`);
-  for (const cmd of strictBlocked) assert.ok(strictReason(cmd), `phải chặn: ${cmd}`);
+test("strict: only read-only kubectl through agent-ro with allowlisted flags", () => {
+  for (const cmd of strictAllowed) assert.equal(strictReason(cmd), null, `must not block: ${cmd}`);
+  for (const cmd of strictBlocked) assert.ok(strictReason(cmd), `must block: ${cmd}`);
 });
 
-test("hook bật strict khi NGX_AGENT_RUNNER=1, vẫn áp các luật thường", () => {
+test("hook turns on strict mode when NGX_AGENT_RUNNER=1 and still applies the normal rules", () => {
   const hook = fileURLToPath(new URL("../.claude/hooks/guard.mjs", import.meta.url));
   const run = (command, extra) =>
     spawnSync(process.execPath, [hook], {
@@ -196,6 +196,6 @@ test("hook bật strict khi NGX_AGENT_RUNNER=1, vẫn áp các luật thường"
   assert.equal(run("kubectl --context agent-ro get secrets -n shop", runner), 2);
   assert.equal(run("cat README.md", { NGX_AGENT_RUNNER: "" }), 0);
   const bad = (extra) => spawnSync(process.execPath, [hook], { input: "{", env: { ...process.env, ...extra } }).status;
-  assert.equal(bad(runner), 2); // strict: input lỗi thì chặn
+  assert.equal(bad(runner), 2); // strict: bad input is blocked
   assert.equal(bad({ NGX_AGENT_RUNNER: "" }), 0);
 });

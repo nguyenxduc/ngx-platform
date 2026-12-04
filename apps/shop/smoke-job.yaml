@@ -1,6 +1,6 @@
-# Kiem sau moi lan sync (ke ca promote tu dong): web va api tra loi qua DNS noi bo.
-# Loi -> operation sync Failed tren ArgoCD (verifier thay). Dung image shop-api (node co
-# san, da ky nen Kyverno cho qua), khong them image moi. Chay sau seed (wave 1 > 0).
+# Checks after every sync (automatic promotions included) that web and api answer over cluster DNS.
+# Failure -> the sync operation is Failed in ArgoCD (the verifier sees it). Uses the shop-api image (node is
+# there, and it is signed so Kyverno admits it); no new image. Runs after seed (wave 1 > 0).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -11,7 +11,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 1
-  # ImagePullBackOff khong tinh vao backoffLimit: can deadline de sync khong treo.
+  # ImagePullBackOff does not count toward backoffLimit: a deadline keeps the sync from hanging.
   activeDeadlineSeconds: 300
   template:
     metadata:
@@ -40,7 +40,7 @@ spec:
               let failed = 0;
               for (const [name, url, ok] of checks) {
                 let pass = false, detail = "";
-                // 3 lan x (10s timeout + 5s nghi): 2 check x 2 pod van duoi activeDeadlineSeconds.
+                // 3 tries x (10s timeout + 5s pause): 2 checks x 2 pods stay under activeDeadlineSeconds.
                 for (let i = 0; i < 3 && !pass; i++) {
                   if (i) await new Promise((s) => setTimeout(s, 5000));
                   try {
@@ -50,7 +50,7 @@ spec:
                   } catch (e) {
                     detail = e.cause?.code ?? e.message;
                   }
-                  if (!pass) console.log(`lan ${i + 1}: ${name} ${detail}`);
+                  if (!pass) console.log(`try ${i + 1}: ${name} ${detail}`);
                 }
                 console.log(`${pass ? "OK  " : "FAIL"} ${name} ${url} ${detail}`);
                 if (!pass) failed++;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Bộ nhớ dài hạn của agent: log.jsonl chỉ append, INDEX.md luôn sinh lại từ log.
-//   node scripts/memory.mjs add <security|gotcha|note> <scope> "<nội dung>"
+// The agent's long-term memory: log.jsonl is append-only, INDEX.md is always regenerated from the log.
+//   node scripts/memory.mjs add <security|gotcha|note> <scope> "<text>"
 //   node scripts/memory.mjs index
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,7 +11,7 @@ export const KINDS = ["security", "gotcha", "note"];
 const MAX_TEXT = 300;
 const PER_SCOPE = 10;
 
-// Bộ nhớ được commit vào Git: từ chối thứ trông giống secret.
+// Memory is committed to Git: reject anything that looks like a secret.
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\bAKIA[0-9A-Z]{16}\b/,
@@ -22,12 +22,12 @@ const SECRET_PATTERNS = [
 ];
 
 export function validate({ kind, scope, text }) {
-  if (!KINDS.includes(kind)) return `kind phải là một trong: ${KINDS.join(", ")}`;
-  if (!/^[a-z0-9][a-z0-9._-]{0,40}$/.test(scope ?? "")) return "scope phải là slug chữ thường, ví dụ argocd, ci, shop";
-  if (!text?.trim()) return "nội dung rỗng";
-  if (text.length > MAX_TEXT) return `nội dung dài quá ${MAX_TEXT} ký tự`;
-  if (text.includes("\n")) return "nội dung phải trên một dòng";
-  if (SECRET_PATTERNS.some((re) => re.test(text))) return "nội dung trông giống secret, không lưu";
+  if (!KINDS.includes(kind)) return `kind must be one of: ${KINDS.join(", ")}`;
+  if (!/^[a-z0-9][a-z0-9._-]{0,40}$/.test(scope ?? "")) return "scope must be a lower-case slug, e.g. argocd, ci, shop";
+  if (!text?.trim()) return "empty text";
+  if (text.length > MAX_TEXT) return `text longer than ${MAX_TEXT} characters`;
+  if (text.includes("\n")) return "text must be a single line";
+  if (SECRET_PATTERNS.some((re) => re.test(text))) return "text looks like a secret, not saved";
   return null;
 }
 
@@ -48,18 +48,18 @@ export function buildIndex(entries) {
   const out = [
     "# Memory INDEX",
     "",
-    "<!-- Sinh tự động từ log.jsonl bằng `node scripts/memory.mjs index`. Không sửa tay. -->",
+    "<!-- Generated from log.jsonl by `node scripts/memory.mjs index`. Do not edit by hand. -->",
     "",
-    `## Security pins (${pins.length}) — đọc trước mọi việc`,
+    `## Security pins (${pins.length}) — read before anything else`,
     "",
-    ...(pins.length ? pins.map((e) => `- [${e.scope}] ${e.text}`) : ["_Chưa có._"]),
+    ...(pins.length ? pins.map((e) => `- [${e.scope}] ${e.text}`) : ["_None yet._"]),
   ];
   for (const scope of [...byScope.keys()].sort()) {
     const items = byScope.get(scope);
-    // Gotcha xếp trước note; trong mỗi nhóm, mới nhất trước.
+    // Gotchas before notes; newest first within each group.
     items.sort((a, b) => (a.kind === b.kind ? b.ts.localeCompare(a.ts) : a.kind === "gotcha" ? -1 : 1));
     out.push("", `## ${scope}`, "", ...items.slice(0, PER_SCOPE).map(line));
-    if (items.length > PER_SCOPE) out.push(`- … còn ${items.length - PER_SCOPE} mục cũ hơn trong log.jsonl`);
+    if (items.length > PER_SCOPE) out.push(`- … ${items.length - PER_SCOPE} older entries in log.jsonl`);
   }
   return out.join("\n") + "\n";
 }
@@ -76,7 +76,7 @@ function main([cmd, ...args], dir = join(ROOT, "memory")) {
     }
     appendFileSync(logFile, JSON.stringify(entry) + "\n");
   } else if (cmd !== "index") {
-    console.error('dùng: memory.mjs add <security|gotcha|note> <scope> "<nội dung>" | memory.mjs index');
+    console.error('usage: memory.mjs add <security|gotcha|note> <scope> "<text>" | memory.mjs index');
     process.exit(1);
   }
   writeFileSync(join(dir, "INDEX.md"), buildIndex(readLog(logFile)));

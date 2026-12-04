@@ -1,5 +1,5 @@
-# ArgoCD cai tu manifest chinh thuc, pin phien ban. Sau bootstrap, Application
-# `argocd` (clusters/local/argocd.yaml) tu quan ly thu muc nay.
+# ArgoCD installed from the official manifests, version pinned. After bootstrap, the Application
+# `argocd` (clusters/local/argocd.yaml) manages this directory itself.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: argocd
@@ -8,7 +8,7 @@ resources:
   - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.3/manifests/install.yaml
   - ingress.yaml
 patches:
-  # Local khong co TLS: argocd-server phuc vu HTTP sau Traefik.
+  # No TLS locally: argocd-server serves HTTP behind Traefik.
   - target:
       kind: ConfigMap
       name: argocd-cmd-params-cm
@@ -17,8 +17,8 @@ patches:
         path: /data
         value:
           server.insecure: "true"
-  # local-path la WaitForFirstConsumer: PVC chi bind khi co pod dung (vd pg-backups doi CronJob
-  # 02:30). Mac dinh ArgoCD coi Pending la Progressing va chan sync wave + hook PostSync den luc do.
+  # local-path is WaitForFirstConsumer: a PVC binds only once a pod uses it (e.g. pg-backups waits for the CronJob
+  # at 02:30). By default ArgoCD treats Pending as Progressing and blocks sync waves + PostSync hooks until then.
   - target:
       kind: ConfigMap
       name: argocd-cm
@@ -29,20 +29,20 @@ patches:
         name: argocd-cm
       data:
         resource.customizations.health.PersistentVolumeClaim: |
-          -- Chi PVC co annotation ngx-platform/wait-for-first-consumer=true moi duoc Pending ma
-          -- van Healthy; PVC khac giu mac dinh (Pending = Progressing) de loi bind van hien ra.
+          -- Only PVCs annotated ngx-platform/wait-for-first-consumer=true may be Pending and
+          -- still Healthy; other PVCs keep the default (Pending = Progressing) so bind errors still show.
           hs = {}
           local phase = obj.status ~= nil and obj.status.phase or "Pending"
           local ann = obj.metadata.annotations or {}
           if phase == "Lost" then
             hs.status = "Degraded"
-            hs.message = "PVC mat volume (Lost)"
+            hs.message = "PVC lost its volume (Lost)"
           elseif phase == "Bound" then
             hs.status = "Healthy"
             hs.message = "Bound"
           elseif ann["ngx-platform/wait-for-first-consumer"] == "true" then
             hs.status = "Healthy"
-            hs.message = "Pending: cho pod dau tien dung PVC (WaitForFirstConsumer)"
+            hs.message = "Pending: waiting for the first pod to use the PVC (WaitForFirstConsumer)"
           else
             hs.status = "Progressing"
             hs.message = "Pending"

@@ -17,13 +17,13 @@ resources:
   - web.yaml
   - ingress.yaml
   - monitoring.yaml
-# Dashboard Grafana: sidecar nap ConfigMap co label grafana_dashboard.
+# Grafana dashboard: the sidecar loads ConfigMaps labelled grafana_dashboard.
 configMapGenerator:
-  # Giu hash suffix: doi config thi ten doi, api/worker tu rollout.
+  # Keep the hash suffix: a config change renames the ConfigMap, so api/worker roll out.
   - name: shop-config
     envs:
       - config.properties
-  # Script cua Job migrate (hook): ten co hash de sua script thi app OutOfSync, auto-sync chay lai.
+  # Script for the migrate Job (hook): hashed name, so a script change makes the app OutOfSync and auto-sync runs it again.
   - name: migrate-script
     files:
       - migrate.sh
@@ -34,7 +34,7 @@ configMapGenerator:
       disableNameSuffixHash: true
       labels:
         grafana_dashboard: "1"
-# CI se bump newTag (tag = short SHA cua ngx-e-commerce).
+# CI bumps newTag (tag = short SHA of ngx-e-commerce).
 images:
   - name: shop-api
     newName: ghcr.io/nguyenxduc/electric-ecommerce-api

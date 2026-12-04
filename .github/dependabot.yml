@@ -1,7 +1,7 @@
-# Bump action (pin commit SHA) hang tuan. PR cua Dependabot kich hoat ci.yml nhu PR thuong
-# va qua Apply Gate nhu moi thay doi khac. Cooldown 7 ngay: khong lay ban vua phat hanh
-# (ban moi la noi supply-chain attack hay xuat hien nhat).
-# Image cong cu goi bang `docker run` (pin tag@digest) KHONG duoc theo doi, bump tay.
+# Bump actions (pinned by commit SHA) weekly. Dependabot PRs trigger ci.yml like regular PRs
+# and go through the Apply Gate like any other change. 7-day cooldown: never take a version just released
+# (fresh releases are where supply-chain attacks show up most).
+# Tool images run with `docker run` (pinned tag@digest) are NOT tracked; bump them by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions

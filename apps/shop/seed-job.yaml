@@ -1,7 +1,7 @@
-# Seed du lieu demo MOT lan. seed/index.js xoa sach DB truoc khi nap, nen job tu
-# kiem tra: da co user thi bo qua. Job bi tao lai (xoa nham, doi spec) cung khong
-# xoa du lieu that. La hook PostSync: Job khong sua duoc spec, de lam tai nguyen
-# thuong thi lan bump tag sau ArgoCD bao "field is immutable" va ket sync.
+# Seeds demo data ONCE. seed/index.js wipes the DB before loading, so the job
+# checks first: if users exist it skips. A recreated Job (deleted by mistake, spec changed) still does not
+# wipe real data. It is a PostSync hook: a Job spec is immutable, so as a regular resource
+# the next tag bump would make ArgoCD report "field is immutable" and get stuck.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -15,10 +15,10 @@ spec:
   template:
     metadata:
       labels:
-        app: seed # NetworkPolicy: duoc noi postgres
+        app: seed # NetworkPolicy: allowed to reach postgres
     spec:
       restartPolicy: Never
-      automountServiceAccountToken: false # app khong goi Kubernetes API
+      automountServiceAccountToken: false # the app does not call the Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -31,14 +31,14 @@ spec:
             - sh
             - -c
             - |
-              # Pod moi: kube-router can ~1s moi mo NetworkPolicy toi postgres; Prisma khong tu thu lai.
+              # New pod: kube-router needs ~1s to open the NetworkPolicy to postgres; Prisma does not retry.
               for i in $(seq 1 30); do
                 node -e 'require("net").connect(5432, "postgres").on("connect", () => process.exit(0)).on("error", () => process.exit(1))' && break
                 sleep 1
               done
               node --input-type=module -e 'import { prisma } from "./lib/db.js"; const n = await prisma.user.count(); await prisma.$disconnect(); process.exit(n ? 3 : 0)'
               rc=$?
-              if [ "$rc" = 3 ]; then echo "DB da co du lieu, bo qua seed"; exit 0; fi
+              if [ "$rc" = 3 ]; then echo "DB already has data, skipping seed"; exit 0; fi
               [ "$rc" = 0 ] && exec node seed/index.js
               exit "$rc"
           envFrom:

@@ -1,5 +1,5 @@
-# Agent chi doc (agent-ro). Khong co secrets, khong exec, khong ghi. Lop bao ve that su: API server tu tu choi.
-# Token khong nam trong Git: tao tay bang `kubectl -n platform-agent create token agent-ro --duration=24h`.
+# Read-only agent (agent-ro). No secrets, no exec, no writes. This is the real boundary: the API server itself refuses.
+# The token is not in Git: create it by hand with `kubectl -n platform-agent create token agent-ro --duration=24h`.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

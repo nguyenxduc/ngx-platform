@@ -1,6 +1,6 @@
-# Quan sat shop: Prometheus scrape /metrics cua api, rule canh bao theo SLO,
-# dashboard Grafana (sidecar nap moi ConfigMap co label grafana_dashboard).
-# CRD do kube-prometheus-stack cai; bo qua dry-run neu app monitoring chua sync xong.
+# Shop observability: Prometheus scrapes the api's /metrics, SLO-based alert rules,
+# a Grafana dashboard (the sidecar loads every ConfigMap labelled grafana_dashboard).
+# CRDs come from kube-prometheus-stack; skip dry-run if the monitoring app has not finished syncing.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -40,33 +40,33 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "API shop khong scrape duoc (pod chet hoac /metrics loi)"
+            summary: "Shop API cannot be scraped (pod down or /metrics failing)"
         - alert: ShopHighErrorRate
           expr: shop:http_errors_5xx:ratio5m > 0.05 and shop:http_requests:rate5m > 0.1
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "Ty le loi 5xx cua shop {{ $value | humanizePercentage }} (> 5%) trong 5 phut"
+            summary: "Shop 5xx error rate {{ $value | humanizePercentage }} (> 5%) over 5 minutes"
         - alert: ShopHighLatencyP95
           expr: shop:http_latency_seconds:p95_5m > 1
           for: 10m
           labels:
             severity: warning
           annotations:
-            summary: "p95 latency cua shop {{ $value | humanizeDuration }} (> 1s)"
+            summary: "Shop p95 latency {{ $value | humanizeDuration }} (> 1s)"
         - alert: ShopPodRestarting
           expr: increase(kube_pod_container_status_restarts_total{namespace="shop"}[15m]) > 3
           labels:
             severity: warning
           annotations:
-            summary: "Pod {{ $labels.pod }} restart {{ $value }} lan trong 15 phut"
-    # Backup va hook deploy hong thi khong ai thay neu khong co alert (kube-state-metrics).
+            summary: "Pod {{ $labels.pod }} restarted {{ $value }} times in 15 minutes"
+    # A broken backup or deploy hook goes unnoticed without an alert (kube-state-metrics).
     - name: shop.ops
       rules:
         - alert: ShopBackupStale
-          # Lich 02:30 hang ngay: qua 26h khong co lan thanh cong. Metric last_successful_time chi
-          # co sau lan thanh cong dau, nen nhanh thu hai bat CronJob da tao >26h ma chua lan nao xong.
+          # Runs daily at 02:30: no success for over 26h. The last_successful_time metric only
+          # exists after the first success, so the second branch catches a CronJob created >26h ago that never succeeded.
           expr: |
             (time() - kube_cronjob_status_last_successful_time{namespace="shop", cronjob="pg-backup"} > 26 * 3600)
             or
@@ -76,16 +76,16 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Backup Postgres shop qua 26h chua thanh cong (xem Job pg-backup, PVC pg-backups; CronJob bi suspend cung bao)"
+            summary: "Shop Postgres backup has not succeeded for over 26h (see Job pg-backup, PVC pg-backups; also fires when the CronJob is suspended)"
         - alert: ShopDeployHookFailed
-          # migrate (Sync), seed/smoke (PostSync) that bai: ban moi chua len hoac len ma web/api hong.
-          # Job tao lai moi lan sync: alert tat khi sync sau xanh. migrate loi thi Job smoke cu (cua
-          # lan truoc) khong bi tao lai, co the bao kem den lan sync xanh sau.
+          # migrate (Sync), seed/smoke (PostSync) failed: the new version did not roll out, or rolled out with web/api broken.
+          # Jobs are recreated on every sync: the alert clears once a later sync is green. If migrate fails, the old smoke Job (from
+          # the previous sync) is not recreated and may keep firing until the next green sync.
           expr: max by (namespace, job_name) (kube_job_failed{namespace="shop", job_name=~"migrate|seed|smoke", condition="true"}) == 1
           for: 1m
-          # ArgoCD retry xoa roi tao lai Job: giu alert de khong bat/tat lien tuc trong mot su co.
+          # ArgoCD retries delete and recreate the Job: hold the alert so it does not flap during one incident.
           keep_firing_for: 10m
           labels:
             severity: critical
           annotations:
-            summary: "Job {{ $labels.job_name }} cua lan sync shop that bai (xem ArgoCD va log Job)"
+            summary: "Job {{ $labels.job_name }} of the shop sync failed (see ArgoCD and the Job log)"

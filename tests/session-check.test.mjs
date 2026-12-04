@@ -7,15 +7,15 @@ import { warnings } from "../.claude/hooks/session-check.mjs";
 const AGENT_KUBE = join(homedir(), ".ngx-platform", "agent-ro.kubeconfig");
 const OK = { GH_TOKEN: "github_pat_x", KUBECONFIG: AGENT_KUBE };
 
-test("đủ PAT fine-grained và kubeconfig agent-ro thì không cảnh báo", () => {
+test("no warning with a fine-grained PAT and the agent-ro kubeconfig", () => {
   assert.deepEqual(warnings(OK), []);
 });
 
-test("thiếu hoặc sai danh tính thì cảnh báo", () => {
+test("warns when an identity is missing or wrong", () => {
   assert.match(warnings({ ...OK, GH_TOKEN: undefined }).join(), /GH_TOKEN/);
-  assert.match(warnings({ ...OK, GH_TOKEN: "gho_owner" }).join(), /GH_TOKEN/); // token OAuth của owner
+  assert.match(warnings({ ...OK, GH_TOKEN: "gho_owner" }).join(), /GH_TOKEN/); // the owner's OAuth token
   assert.match(warnings({ ...OK, KUBECONFIG: join(homedir(), ".kube", "config") }).join(), /KUBECONFIG/);
-  // nối thêm file admin phía trước: đuôi vẫn là agent-ro nhưng kubectl gộp cả admin
+  // an admin file prepended: the path still ends in agent-ro but kubectl merges the admin context too
   const merged = [join(homedir(), ".kube", "config"), AGENT_KUBE].join(delimiter);
   assert.match(warnings({ ...OK, KUBECONFIG: merged }).join(), /KUBECONFIG/);
   assert.equal(warnings({}).length, 2);

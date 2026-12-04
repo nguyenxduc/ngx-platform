@@ -1,5 +1,5 @@
-# RBAC cho agent doc cluster (agent-ro). Manifest thuan, khong chart.
-# AppProject rieng: app nay chi duoc tao Namespace/ClusterRole/ClusterRoleBinding cua agent.
+# RBAC for the agent that reads the cluster (agent-ro). Plain manifests, no chart.
+# Dedicated AppProject: this app may only create the agent's Namespace/ClusterRole/ClusterRoleBinding.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:

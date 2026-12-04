@@ -14,9 +14,9 @@ spec:
     namespace: argocd
   syncPolicy:
     automated:
-      # Khong prune chinh ArgoCD: xoa nham mot file la tu cat canh.
+      # Never prune ArgoCD itself: one file deleted by mistake would take ArgoCD down.
       prune: false
       selfHeal: true
     syncOptions:
-      # CRD cua ArgoCD vuot gioi han annotation cua client-side apply.
+      # ArgoCD's CRDs exceed the annotation size limit of client-side apply.
       - ServerSideApply=true
