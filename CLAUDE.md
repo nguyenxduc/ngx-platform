@@ -42,3 +42,5 @@ Work that needs the user's intent or judgment stays in the main thread, not in a
 ## Git
 
 Conventional Commits. Never commit `.env*`, kubeconfigs or Terraform state files.
+
+English only: code, comments, docs, alerts, memory entries, commit messages and PR text, even when the user writes in another language. `tests/english-only.test.mjs` fails CI on Vietnamese letters in any tracked file.
