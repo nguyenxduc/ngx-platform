@@ -16,6 +16,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 1
+  # Old ReplicaSets keep old image refs; Kyverno keeps reporting them (default limit 10). 3 is enough to roll back.
+  revisionHistoryLimit: 3
   selector:
     matchLabels:
       app: web
