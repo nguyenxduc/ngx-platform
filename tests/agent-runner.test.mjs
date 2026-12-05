@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authorized, childEnv, CLAUDE_ARGS, issueBody, jobFrom, marker, prompt, READ_VERBS, redact } from "../scripts/agent-runner.mjs";
+import { spawnSync } from "node:child_process";
+import { authorized, childEnv, CLAUDE_ARGS, issueBody, jobFrom, marker, prompt, READ_VERBS, redact, scan, withheldBody } from "../scripts/agent-runner.mjs";
 
 test("childEnv turns on the strict guard and drops the gh tokens", () => {
   const e = childEnv({ PATH: "p", KUBECONFIG: "k", GH_TOKEN: "x", GITHUB_TOKEN: "y", NGX_AGENT_RUNNER: "0" });
@@ -85,6 +86,50 @@ test("redact catches JSON logs, Bearer, Gemini keys, PEM, kubeconfig", () => {
   const out = cases.map(redact).join("\n");
   assert.doesNotMatch(out, /s3cret|abc123|opaqueXYZ|AIza|MIIEpAIBAAKC|LS0tLS1CRUdJTi/);
   assert.match(redact('{"password":"s3cret"}'), /^\{"password":"\[REDACTED\]"\}$/);
+});
+
+test("redact masks email addresses but keeps image digests and in-cluster URLs readable", () => {
+  assert.equal(redact("to: ops.team+alerts@example.org"), "to: [REDACTED]");
+  const img = "ghcr.io/nguyenxduc/electric-ecommerce-web:f6212cc@sha256:d3d84f05";
+  assert.equal(redact(img), img);
+  assert.equal(redact("postgres://shop_app:hunter2@postgres:5432/db"), "postgres://shop_app:[REDACTED]@postgres:5432/db");
+  assert.equal(redact("lodash@4.17.21"), "lodash@4.17.21");
+});
+
+// Regression: with the email rule first, a dotted host let part of a password leak (Xy9=Zq -> "Xy9=[REDACTED]").
+test("redact masks the whole URL password with a dotted host and symbols in the password", () => {
+  assert.equal(
+    redact("postgres://shop_app:Xy9=Zq@postgres.shop.svc.cluster.local:5432/db"),
+    "postgres://shop_app:[REDACTED]@postgres.shop.svc.cluster.local:5432/db",
+  );
+  assert.equal(redact("postgres://u:p%40ss!x@db.example.com/x"), "postgres://u:[REDACTED]@db.example.com/x");
+  assert.equal(redact("postgres://u:ab/cd@db.example.com/x"), "postgres://u:[REDACTED]@db.example.com/x");
+  assert.equal(redact("redis://:s3cret@redis:6379"), "redis://:[REDACTED]@redis:6379");
+});
+
+test("issueBody stays fast on a huge hostile section", () => {
+  const t = Date.now();
+  issueBody({ id: "x", title: "t", alerts: [] }, "a.".repeat(500_000));
+  assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+});
+
+test("scan fails closed: a finding or a scanner error withholds the report", () => {
+  assert.equal(scan("x", () => ({ status: 0 })), null);
+  assert.match(scan("x", () => ({ status: 1 })), /found a possible secret/);
+  assert.match(scan("x", () => ({ status: null, error: new Error("spawn docker ENOENT") })), /did not run \(spawn docker ENOENT\)/);
+  assert.match(scan("x", () => ({ status: 125 })), /did not run \(exit 125\)/);
+  const j = { id: "abc", title: "t" };
+  const body = withheldBody(j, "gitleaks found a possible secret");
+  assert.ok(body.startsWith(marker(j.id)));
+  assert.doesNotMatch(body, /````/);
+});
+
+// Real gitleaks on stdin. Token assembled at runtime so this source does not trip the CI Secret scan job.
+const hasDocker = spawnSync("docker", ["version"], { stdio: "ignore" }).status === 0;
+test("scan: gitleaks flags a GitHub token and passes a clean body", { skip: !hasDocker && !process.env.CI && "no docker" }, () => {
+  const token = ["ghp", "_", "R7c2Kq9Lm4Xv8Tz1Wb6Nd3Hs5Jy0Pf2Ga7Ue"].join("");
+  assert.match(scan(`log line: auth ${token}`), /found a possible secret/);
+  assert.equal(scan("pod api-0 OOMKilled, restarted 3 times"), null);
 });
 
 // Regression test for the automatic agent's access: read-only kubectl through agent-ro, no local env (GH_TOKEN), no MCP.

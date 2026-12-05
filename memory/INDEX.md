@@ -34,8 +34,13 @@
 - 2026-11-29 [note] main requires the 4 ci.yml checks (only from the GitHub Actions app, id 15368) + enforce_admins. promote.yml calls ci.yml via workflow_dispatch on promote/<tag> and waits for green before merging. Renaming a CI job means updating branch protection.
 - 2026-11-29 [note] Promote also verifies SLSA provenance (gh attestation verify --source-digest SHA). An app commit that only changes .github builds the same digest thanks to the cache; the new attestation still attaches to the old digest, so verify matches the new SHA.
 
+## falco
+
+- 2026-12-05 [gotcha] WSL2 6.6 kernel lacks some syscall tracepoints: at start Falco logs libbpf 'failed to determine tracepoint syscalls/sys_enter_<x>' (connect, creat, open, openat, openat2). Harmless: detection works, only TOCTOU mitigation is off.
+
 ## github
 
+- 2026-12-05 [gotcha] Supersedes the 2026-11-28 note (403 on a private repo): ngx-platform is public and main protection is active (4 checks, enforce_admins). electric-ecommerce main is protected too (PR + 9 checks, admins included).
 - 2026-12-01 [gotcha] gh pr merge --delete-branch while on the PR's branch switches to main and deletes the local branch; unpushed commits become orphans (recover by SHA + cherry-pick). Merge from another branch.
 - 2026-11-28 [gotcha] Branch protection on main is active (public repo): direct pushes get GH006, even promote.yml's GITHUB_TOKEN. Promote goes through a promote/<tag> PR + self-merge; needs 'Allow GitHub Actions to create and approve pull requests'.
 - 2026-11-28 [gotcha] Pushed straight to main and applied an Application directly with kubectl to verify, both against CLAUDE.md (PR-only). From now on only branches + PRs; the guard blocks pushes to main.
