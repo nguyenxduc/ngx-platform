@@ -1,6 +1,6 @@
-# NetworkPolicy namespace shop: chan het ingress + egress, chi mo dung luong can.
-# k3s thuc thi NetworkPolicy (kube-router). Pod moi phai co label `app` va rule o day,
-# khong thi bi co lap (fail closed); tests/netpol-manifest.test.mjs kiem dieu nay.
+# NetworkPolicy for namespace shop: deny all ingress + egress, open only the flows needed.
+# k3s enforces NetworkPolicy (kube-router). A new pod needs an `app` label and a rule here,
+# otherwise it is isolated (fail closed); tests/netpol-manifest.test.mjs checks this.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -28,7 +28,7 @@ spec:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
 ---
-# Traefik -> web; smoke (hook sau sync) -> web.
+# Traefik -> web; smoke (post-sync hook) -> web.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -104,9 +104,9 @@ spec:
       ports:
         - port: 5432
 ---
-# Gemini, Cloudinary, MoMo, SMTP... (seed khong goi ra ngoai). Chan dai private, CGNAT,
-# link-local, dai dac biet: khong cham duoc pod/service ngoai shop (ArgoCD, Grafana), node
-# hay metadata endpoint. Chay tren node IP cong khai thi them IP node vao except.
+# Gemini, Cloudinary, MoMo, SMTP... (seed makes no outbound calls). Blocks private, CGNAT,
+# link-local and special ranges: no access to pods/services outside shop (ArgoCD, Grafana), nodes
+# or metadata endpoints. On a node with a public IP, add the node IP to except.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

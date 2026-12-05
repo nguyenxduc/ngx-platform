@@ -1,21 +1,21 @@
-# Promote image tu ngx-e-commerce (repo GitHub nguyenxduc/electric-ecommerce) vao cluster theo kieu KEO (pull):
-# repo app khong giu token ghi nao vao repo nay. Workflow nay tu tim ban build xanh
-# moi nhat tren main, VERIFY chu ky cosign + SLSA provenance (dung danh tinh workflow
-# DevSecOps tren main), roi moi bump tag trong apps/shop/kustomization.yaml. ArgoCD sync tu Git.
+# Promotes images from ngx-e-commerce (GitHub repo nguyenxduc/electric-ecommerce) into the cluster by PULLING:
+# the app repo holds no write token for this repo. This workflow finds the latest green build
+# on main, VERIFIES the cosign signature + SLSA provenance (exact identity of the DevSecOps
+# workflow on main), and only then bumps the tag in apps/shop/kustomization.yaml. ArgoCD syncs from Git.
 #
-# Day la duong ghi tu dong DUY NHAT vao main va chi doi tag image. No qua cung Apply Gate
-# voi moi thay doi khac: PR + 4 check CI bat buoc xanh (branch protection).
-# Hai job: `verify` chay cong cu ben thu ba (cosign) va khong giu token ghi; `promote` giu
-# token ghi, chi chay cong cu co san tren runner (git, gh, yq) va tu verify lai provenance.
+# This is the ONLY automated write path into main and it only changes image tags. It goes through the same Apply Gate
+# as every other change: a PR + 4 required green CI checks (branch protection).
+# Two jobs: `verify` runs third-party tools (cosign) and holds no write token; `promote` holds
+# the write token, runs only tools preinstalled on the runner (git, gh, yq) and re-verifies provenance itself.
 name: Promote images
 
 on:
   schedule:
-    - cron: "17 * * * *" # moi gio (GitHub hay tre nhieu gio; can ngay thi chay tay)
+    - cron: "17 * * * *" # hourly (GitHub often runs hours late; run it by hand when it is urgent)
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit SHA cua ngx-e-commerce (bo trong = ban build xanh moi nhat tren main)"
+        description: "ngx-e-commerce commit SHA (empty = latest green build on main)"
         required: false
 
 permissions: {}
@@ -31,13 +31,13 @@ env:
 
 jobs:
   verify:
-    name: Verify chu ky
-    # Chi tu main: buoc "chi doi .images" so voi nhanh dang chay, chay tu nhanh khac la dua ca nhanh do vao main.
+    name: Verify signature
+    # Only from main: the "only .images changed" step compares against the running branch, so running from another branch would push that whole branch into main.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read # chi doc API cong khai cua repo app, khong checkout
+      contents: read # only reads the app repo's public API, no checkout
     outputs:
       sha: ${{ steps.find.outputs.sha }}
       api: ${{ steps.cosign.outputs.api }}
@@ -46,7 +46,7 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - id: find
-        name: Tim ban build xanh
+        name: Find the latest green build
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_SHA: ${{ inputs.sha }}
@@ -56,15 +56,15 @@ jobs:
             SHA=$(gh api "repos/$APP_REPO/actions/workflows/devsecops.yml/runs?branch=main&event=push&status=success&per_page=1" \
               --jq '.workflow_runs[0].head_sha')
           fi
-          # SHA day du: cosign doi chieu voi commit ghi trong chung chi ky.
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Can SHA day du 40 ky tu, nhan: '$SHA'"; exit 1; }
+          # Full SHA: cosign matches it against the commit recorded in the signing certificate.
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Need a full 40-character SHA, got: '$SHA'"; exit 1; }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
-      # Lay digest tu chu ky, khong pin tag: tag co the bi tro sang image khac sau luc verify,
-      # digest thi khong. --certificate-github-workflow-sha chan viec gan lai tag cho mot
-      # image cu cung duoc ky tren main (downgrade).
+      # Take the digest from the signature, do not pin the tag: a tag can be moved to another image after verification,
+      # a digest cannot. --certificate-github-workflow-sha stops a tag from being re-pointed at an
+      # older image that was also signed on main (downgrade).
       - id: cosign
-        name: Verify chu ky cosign
+        name: Verify cosign signature
         env:
           SHA: ${{ steps.find.outputs.sha }}
         run: |
@@ -74,25 +74,25 @@ jobs:
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               --certificate-github-workflow-sha "$SHA" \
               | jq -r '.[0].critical.image."docker-manifest-digest"')
-            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Khong lay duoc digest $img"; exit 1; }
-            echo "$img:${SHA::7} chu ky hop le ($DIGEST)"
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Could not get the digest of $img"; exit 1; }
+            echo "$img:${SHA::7} signature valid ($DIGEST)"
             echo "$img=$DIGEST" >> "$GITHUB_OUTPUT"
           done
 
   promote:
-    name: Promote qua PR
+    name: Promote through a PR
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # gh run watch giu concurrency group: CI ket trong hang doi qua lau thi bo, lan sau chay lai.
+    # gh run watch holds the concurrency group: if CI sits in the queue too long, give up and retry next time.
     timeout-minutes: 30
     permissions:
-      contents: write # push nhanh promote/<tag>, merge PR
-      # main co branch protection (Apply Gate): moi thay doi phai qua PR, ke ca promote.
+      contents: write # push branch promote/<tag>, merge the PR
+      # main has branch protection (Apply Gate): every change goes through a PR, promotions included.
       pull-requests: write
-      # Duyet run ci.yml (pull_request) cua PR promote va doi ket qua.
+      # Approve the ci.yml run (pull_request) of the promote PR and wait for the result.
       actions: write
-      checks: read # gh run watch doc annotation cua check run
+      checks: read # gh run watch reads check run annotations
     env:
       SHA: ${{ needs.verify.outputs.sha }}
       DIGEST_API: ${{ needs.verify.outputs.api }}
@@ -100,57 +100,57 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false # token chi nap o buoc push (gh auth setup-git)
+          persist-credentials: false # the token is only loaded in the push step (gh auth setup-git)
 
-      # Khong tin mu output cua job verify: kiem lai dinh dang va SLSA provenance bang gh
-      # (digest do devsecops.yml tren main build tu dung commit SHA).
+      # Do not blindly trust the verify job's output: recheck the format and SLSA provenance with gh
+      # (the digest was built by devsecops.yml on main from that exact commit SHA).
       - name: Verify provenance + pin digest
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_SHA: ${{ inputs.sha }}
         run: |
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA sai dinh dang: '$SHA'"; exit 1; }
-          # Tu tinh lai SHA: job verify bi chiem co the tra SHA cu (cung ky tren main) de ha cap.
-          # Build moi vua xanh giua hai job thi lan nay that bai, lan sau lay ban moi.
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Malformed SHA: '$SHA'"; exit 1; }
+          # Recompute the SHA: a compromised verify job could return an older SHA (also signed on main) to downgrade.
+          # If a new build turns green between the two jobs, this run fails and the next one takes the new build.
           EXPECTED="$INPUT_SHA"
           if [ -z "$EXPECTED" ]; then
             EXPECTED=$(gh api "repos/$APP_REPO/actions/workflows/devsecops.yml/runs?branch=main&event=push&status=success&per_page=1" \
               --jq '.workflow_runs[0].head_sha')
           fi
-          [ "$SHA" = "$EXPECTED" ] || { echo "SHA tu job verify ($SHA) khac SHA tinh lai ($EXPECTED)"; exit 1; }
+          [ "$SHA" = "$EXPECTED" ] || { echo "SHA from the verify job ($SHA) differs from the recomputed SHA ($EXPECTED)"; exit 1; }
           TAG=${SHA::7}
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           f=apps/shop/kustomization.yaml
           for img in api web; do
             if [ "$img" = api ]; then DIGEST="$DIGEST_API"; else DIGEST="$DIGEST_WEB"; fi
-            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Digest $img sai dinh dang"; exit 1; }
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Malformed digest for $img"; exit 1; }
             yq -e '.images[] | select(.name == "shop-'"$img"'")' "$f" > /dev/null \
-              || { echo "Khong thay image shop-$img trong $f"; exit 1; }
-            # --cert-identity khop dung danh tinh ky (--signer-workflow chi khop tien to).
+              || { echo "Image shop-$img not found in $f"; exit 1; }
+            # --cert-identity matches the exact signing identity (--signer-workflow only matches a prefix).
             gh attestation verify "oci://$IMAGE_PREFIX-$img@$DIGEST" --repo "$APP_REPO" \
               --cert-identity "$SIGNER" --deny-self-hosted-runners \
               --source-ref refs/heads/main --source-digest "$SHA" \
               --predicate-type https://slsa.dev/provenance/v1 > /dev/null
-            echo "$img:$TAG provenance hop le"
+            echo "$img:$TAG provenance valid"
             NAME="$IMAGE_PREFIX-$img" DIGEST="$DIGEST" TAG="$TAG" yq -i \
               '(.images[] | select(.name == "shop-'"$img"'")) |= (.newName = strenv(NAME) | .newTag = strenv(TAG) | .digest = strenv(DIGEST))' "$f"
           done
-          # Promote chi duoc doi .images cua kustomization (gan bien truoc de -e bat loi yq).
+          # A promotion may only change .images of the kustomization (assign variables first so -e catches yq errors).
           changed=$(git diff HEAD --name-only)
-          [ -z "$changed" ] || [ "$changed" = "$f" ] || { echo "Doi ngoai $f: $changed"; exit 1; }
+          [ -z "$changed" ] || [ "$changed" = "$f" ] || { echo "Changed outside $f: $changed"; exit 1; }
           base=$(git show "HEAD:$f" | yq 'del(.images)')
           new=$(yq 'del(.images)' "$f")
-          [ "$base" = "$new" ] || { echo "Doi ngoai .images trong $f"; exit 1; }
+          [ "$base" = "$new" ] || { echo "Changed outside .images in $f"; exit 1; }
 
-      # Push thang main bi branch protection chan (GH006): di qua PR. main chi cho merge khi 4 check
-      # cua ci.yml xanh, va chi check cua run pull_request moi gan voi PR (check tu workflow_dispatch
-      # cung commit khong duoc tinh, da thu o PR #11). Repo bat duyet run cua first-time contributor
-      # va github-actions[bot] luon bi tinh la vay: run CI cua PR nam o action_required, job tu duyet.
-      - name: Mo PR, chay CI, merge
+      # A direct push to main is blocked by branch protection (GH006): go through a PR. main only merges when the 4 checks
+      # of ci.yml are green, and only checks of a pull_request run attach to the PR (checks from workflow_dispatch
+      # on the same commit do not count, tried in PR #11). The repo requires approval for first-time contributor runs
+      # and github-actions[bot] always counts as one: the PR's CI run waits in action_required and this job approves it.
+      - name: Open PR, run CI, merge
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet; then echo "Da o $TAG, khong doi."; exit 0; fi
+          if git diff --quiet; then echo "Already at $TAG, nothing to change."; exit 0; fi
           BRANCH="promote/$TAG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -159,20 +159,20 @@ jobs:
           gh auth setup-git
           git push --force origin "$BRANCH"
           HEAD_SHA=$(git rev-parse HEAD)
-          # PR promote tag cu con mo (vd CI do) thi dong: de lai la duong ha cap neu ai merge nham.
+          # Close open promote PRs for older tags (e.g. red CI): left open, they are a downgrade path if merged by mistake.
           gh pr list --base main --state open --author app/github-actions --json number,headRefName,isCrossRepository \
             --jq ".[] | select((.isCrossRepository | not) and (.headRefName | test(\"^promote/[0-9a-f]{7}\$\")) and .headRefName != \"$BRANCH\") | .number" \
-            | while read -r old; do gh pr close "$old" --delete-branch --comment "Thay bang $BRANCH"; done
-          # Chay lai cung SHA: PR cua nhanh nay con mo thi dung lai. Bo PR tu fork trung ten nhanh.
+            | while read -r old; do gh pr close "$old" --delete-branch --comment "Superseded by $BRANCH"; done
+          # Rerun for the same SHA: reuse this branch's open PR. Ignore PRs from forks with the same branch name.
           PR=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not))[0].number // empty')
           if [ -z "$PR" ]; then
             PR=$(gh pr create --base main --head "$BRANCH" \
               --title "chore(shop): promote images to $TAG" \
-              --body "Promote tu dong: cosign + SLSA provenance verify \`devsecops.yml@refs/heads/main\` cho commit $SHA, digest da pin. Run CI cua PR do job promote tu duyet." \
+              --body "Automatic promotion: cosign + SLSA provenance verified against \`devsecops.yml@refs/heads/main\` for commit $SHA, digest pinned. The PR's CI run is approved by the promote job." \
               | grep -oE '[0-9]+$')
           fi
-          # Run pull_request mat vai giay moi hien trong API; loc theo SHA, nhanh, repo (bo run tu fork).
+          # A pull_request run takes a few seconds to show up in the API; filter by SHA, branch, repo (drop fork runs).
           RUNS="repos/$GITHUB_REPOSITORY/actions/runs"
           RUN=""
           for _ in $(seq 1 24); do
@@ -183,24 +183,24 @@ jobs:
               | if length == 1 then .[0].id else empty end" || true)
             [ -n "$RUN" ] && break
           done
-          # Dung 1 run: PR khac cung nhanh (base khac) cung sinh run cung SHA, khong biet chon cai nao.
-          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "Khong thay dung 1 run ci.yml (pull_request) cho $HEAD_SHA"; exit 1; }
-          # Chi duyet dung run nay: noi dung nhanh da kiem o buoc truoc (chi doi .images, dung SHA).
+          # Exactly 1 run: another PR from the same branch (different base) would create a run for the same SHA, with no way to pick.
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "Did not find exactly 1 ci.yml (pull_request) run for $HEAD_SHA"; exit 1; }
+          # Approve only this run: the branch content was checked in the previous step (only .images, correct SHA).
           if [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" = action_required ]; then
             gh api -X POST "$RUNS/$RUN/approve" > /dev/null \
-              || { echo "Khong duyet duoc run CI, duyet tay: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
-            # Run doi trang thai sau vai giay; watch luc con action_required se bao do nham.
+              || { echo "Could not approve the CI run, approve it by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+            # The run changes state after a few seconds; watching while still action_required would report a false red.
             for _ in $(seq 1 12); do
               [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" != action_required ] && break
               sleep 5
             done
             [ "$(gh api "$RUNS/$RUN" --jq .conclusion)" != action_required ] \
-              || { echo "Da duyet nhung run chua chay sau 60s: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+              || { echo "Approved, but the run has not started after 60s: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
           fi
           gh run watch "$RUN" --exit-status --interval 10 > /dev/null \
-            || { echo "CI do: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
-          # Chi merge dung commit vua verify (ai day them commit vao nhanh thi that bai). GitHub
-          # can vai giay de tinh lai trang thai merge sau khi check xong, nen thu lai vai lan.
+            || { echo "CI red: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"; exit 1; }
+          # Merge only the exact commit just verified (fails if someone pushes another commit to the branch). GitHub
+          # needs a few seconds to recompute the merge state after the checks finish, so retry a few times.
           for _ in 1 2 3 4 5; do
             gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA" && exit 0
             sleep 10

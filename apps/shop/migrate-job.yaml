@@ -1,5 +1,5 @@
-# Hook chay lai moi lan sync, sau postgres (wave 0), truoc api/worker (wave 2).
-# migrate deploy idempotent: khong co migration moi thi khong lam gi.
+# Hook runs again on every sync, after postgres (wave 0), before api/worker (wave 2).
+# migrate deploy is idempotent: with no new migration it does nothing.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -10,15 +10,15 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 5
-  # ImagePullBackOff khong tinh vao backoffLimit: khong co deadline thi sync treo mai.
+  # ImagePullBackOff does not count toward backoffLimit: without a deadline the sync hangs forever.
   activeDeadlineSeconds: 600
   template:
     metadata:
       labels:
-        app: migrate # NetworkPolicy: duoc noi postgres
+        app: migrate # NetworkPolicy: allowed to reach postgres
     spec:
       restartPolicy: Never
-      automountServiceAccountToken: false # app khong goi Kubernetes API
+      automountServiceAccountToken: false # the app does not call the Kubernetes API
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,7 +27,7 @@ spec:
       containers:
         - name: migrate
           image: shop-api
-          # Script trong migrate.sh (ConfigMap migrate-script), ly do o dau file do.
+          # Script lives in migrate.sh (ConfigMap migrate-script); the reasons are at the top of that file.
           command: ["sh", "/scripts/migrate.sh"]
           envFrom:
             - configMapRef:

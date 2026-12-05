@@ -132,7 +132,7 @@ flowchart TB
   found in them are looked up again before use.
 - **Runbooks as skills:** [`contract`](.claude/skills/contract/SKILL.md) turns a short request into
   goal/scope/done with facts checked against the live system;
-  [`incident`](.claude/skills/incident/SKILL.md) (runbook written in Vietnamese) runs alert → investigation → fix PR → security gate →
+  [`incident`](.claude/skills/incident/SKILL.md) runs alert → investigation → fix PR → security gate →
   merge → verification → [postmortem](docs/incidents/TEMPLATE.md) → memory entry.
 - **Honest limits:** the hook matches strings and can be bypassed; the PAT is not a hard boundary while
   the owner's credentials live under the same OS user; there is no mandatory human review of PRs yet.

@@ -1,4 +1,4 @@
-# Kyverno: admission controller cho policy (policies/). Chart pin phien ban.
+# Kyverno: admission controller for the policies in policies/. Chart version is pinned.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -23,5 +23,5 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
-      # CRD cua Kyverno qua lon cho client-side apply.
+      # Kyverno's CRDs are too large for client-side apply.
       - ServerSideApply=true

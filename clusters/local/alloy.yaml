@@ -1,4 +1,4 @@
-# Alloy doc log pod qua k8s API (loki.source.kubernetes) va day vao Loki. Chay 1 ban sao, khong DaemonSet.
+# Alloy reads pod logs through the k8s API (loki.source.kubernetes) and pushes them to Loki. Runs 1 replica, not a DaemonSet.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

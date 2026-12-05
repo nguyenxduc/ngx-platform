@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// NetworkPolicy shop fail closed: workload moi khong co label `app` duoc policy nao chon thi bi
-// co lap ngay khi ArgoCD sync. Kiem tinh de loi nay do o PR, khong phai luc deploy.
+// The shop NetworkPolicy fails closed: a new workload whose `app` label no policy selects is
+// isolated as soon as ArgoCD syncs. Checked statically so this fails in the PR, not at deploy time.
 const dir = fileURLToPath(new URL("../apps/shop/", import.meta.url));
 const read = (f) => readFileSync(dir + f, "utf8");
 const netpol = read("networkpolicy.yaml");
 const manifests = readdirSync(dir).filter((f) => f.endsWith(".yaml") && f !== "networkpolicy.yaml");
 
-// Label app cua tung pod template: chi xet dong thut sau hon `template:` va truoc `spec:` cua no.
+// The app label of each pod template: only lines indented deeper than `template:` and before its `spec:`.
 function templateApps(text) {
   const lines = text.split("\n");
   const apps = [];
@@ -31,13 +31,13 @@ function templateApps(text) {
   return apps;
 }
 
-// App ma spec.podSelector cua policy chon dich danh (bo qua podSelector: {} cua default-deny, DNS).
+// Apps a policy's spec.podSelector selects by name (ignores the podSelector: {} of default-deny, DNS).
 function selectedApps() {
   const set = new Set();
   for (const doc of netpol.split(/^---$/m)) {
     const sel = doc.match(/^spec:\n {2}podSelector:\n((?: {4}.*\n)+)/m);
     if (!sel) continue;
-    // Chi matchLabels va operator In la "chon"; NotIn/Exists khong tinh.
+    // Only matchLabels and operator In count as "selecting"; NotIn/Exists do not.
     for (const m of sel[1].matchAll(/app: ([\w-]+)|operator: In, values: \[([^\]]*)\]/g)) {
       for (const v of (m[1] ?? m[2]).split(",")) set.add(v.trim());
     }
@@ -45,28 +45,28 @@ function selectedApps() {
   return set;
 }
 
-test("shop có default-deny cả ingress lẫn egress", () => {
+test("shop has default-deny for both ingress and egress", () => {
   assert.match(netpol, /name: default-deny\nspec:\n {2}podSelector: \{\}\n {2}policyTypes: \[Ingress, Egress\]/);
 });
 
-test("mọi pod template trong apps/shop có label app và được một NetworkPolicy chọn", () => {
+test("every pod template in apps/shop has an app label and is selected by a NetworkPolicy", () => {
   const selected = selectedApps();
   let count = 0;
   for (const f of manifests) {
     const text = read(f);
     const workloads = text.match(/^kind: (Deployment|StatefulSet|DaemonSet|Job|CronJob)$/gm)?.length ?? 0;
     const apps = templateApps(text);
-    assert.equal(apps.length, workloads, `${f}: số pod template khác số workload`);
+    assert.equal(apps.length, workloads, `${f}: pod template count differs from workload count`);
     for (const app of apps) {
-      assert.ok(app, `${f}: pod template thiếu label app`);
-      assert.ok(selected.has(app), `${f}: chưa NetworkPolicy nào chọn app=${app}`);
+      assert.ok(app, `${f}: pod template has no app label`);
+      assert.ok(selected.has(app), `${f}: no NetworkPolicy selects app=${app}`);
     }
     count += apps.length;
   }
-  assert.ok(count >= 8, `chỉ thấy ${count} workload`);
+  assert.ok(count >= 8, `only found ${count} workloads`);
 });
 
-test("bộ quét label bắt được template thiếu app", () => {
+test("the label scanner catches a template without app", () => {
   const bad = "kind: Deployment\nspec:\n  template:\n    metadata:\n      labels:\n        tier: x\n    spec:\n      containers: []\n---\nmetadata:\n  labels:\n    app: other\n";
   assert.deepEqual(templateApps(bad), [null]);
 });

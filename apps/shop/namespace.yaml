@@ -1,5 +1,5 @@
-# Pod Security "restricted": container phai non-root, drop ALL capabilities,
-# seccomp RuntimeDefault, khong leo quyen. Manifest sai bi API server tu choi.
+# Pod Security "restricted": containers must be non-root, drop ALL capabilities,
+# use seccomp RuntimeDefault and no privilege escalation. The API server rejects manifests that break this.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -9,5 +9,5 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
-    # Xoa namespace = mat PVC postgres va shop-secrets (khong nam trong Git).
+    # Deleting the namespace loses the postgres PVC and shop-secrets (not in Git).
     argocd.argoproj.io/sync-options: Prune=false,Delete=false

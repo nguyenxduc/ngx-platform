@@ -1,9 +1,9 @@
-# promtool test rules cho nhom shop.ops (apps/shop/monitoring.yaml). tests/alerts.test.mjs tach
-# spec cua PrometheusRule ra rules.yaml roi chay file nay. Thoi diem 0 = epoch 0.
+# promtool test rules for group shop.ops (apps/shop/monitoring.yaml). tests/alerts.test.mjs extracts
+# the PrometheusRule spec into rules.yaml, then runs this file. Time 0 = epoch 0.
 rule_files: [rules.yaml]
 evaluation_interval: 1m
 tests:
-  - name: backup thanh cong luc 0 roi dung lai -> stale sau 26h
+  - name: backup succeeds at 0 then stops -> stale after 26h
     interval: 1m
     input_series:
       - series: 'kube_cronjob_created{namespace="shop",cronjob="pg-backup"}'
@@ -19,9 +19,9 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: shop, cronjob: pg-backup }
             exp_annotations:
-              summary: "Backup Postgres shop qua 26h chua thanh cong (xem Job pg-backup, PVC pg-backups; CronJob bi suspend cung bao)"
+              summary: "Shop Postgres backup has not succeeded for over 26h (see Job pg-backup, PVC pg-backups; also fires when the CronJob is suspended)"
 
-  - name: backup chay deu -> khong alert
+  - name: backup runs every day -> no alert
     interval: 1m
     input_series:
       - series: 'kube_cronjob_created{namespace="shop",cronjob="pg-backup"}'
@@ -33,7 +33,7 @@ tests:
         alertname: ShopBackupStale
         exp_alerts: []
 
-  - name: chua lan nao thanh cong, CronJob tao luc 0 -> alert sau 26h
+  - name: never succeeded, CronJob created at 0 -> alert after 26h
     interval: 1m
     input_series:
       - series: 'kube_cronjob_created{namespace="shop",cronjob="pg-backup"}'
@@ -47,9 +47,9 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: shop, cronjob: pg-backup }
             exp_annotations:
-              summary: "Backup Postgres shop qua 26h chua thanh cong (xem Job pg-backup, PVC pg-backups; CronJob bi suspend cung bao)"
+              summary: "Shop Postgres backup has not succeeded for over 26h (see Job pg-backup, PVC pg-backups; also fires when the CronJob is suspended)"
 
-  - name: CronJob moi tao (24h) chua chay -> khong alert o 27h
+  - name: CronJob just created (24h) has not run -> no alert at 27h
     interval: 1m
     input_series:
       - series: 'kube_cronjob_created{namespace="shop",cronjob="pg-backup"}'
@@ -59,7 +59,7 @@ tests:
         alertname: ShopBackupStale
         exp_alerts: []
 
-  - name: smoke va seed fail -> alert tung job, migrate xanh -> khong
+  - name: smoke and seed fail -> one alert per job, migrate green -> none
     interval: 1m
     input_series:
       - series: 'kube_job_failed{namespace="shop",job_name="smoke",condition="true"}'
@@ -77,16 +77,16 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: shop, job_name: seed }
             exp_annotations:
-              summary: "Job seed cua lan sync shop that bai (xem ArgoCD va log Job)"
+              summary: "Job seed of the shop sync failed (see ArgoCD and the Job log)"
           - exp_labels: { severity: critical, namespace: shop, job_name: smoke }
             exp_annotations:
-              summary: "Job smoke cua lan sync shop that bai (xem ArgoCD va log Job)"
+              summary: "Job smoke of the shop sync failed (see ArgoCD and the Job log)"
 
-  - name: ArgoCD retry xoa Job vai phut -> alert van giu, het loi han lau thi tat
+  - name: ArgoCD retry deletes the Job for a few minutes -> alert holds, clears once healthy long enough
     interval: 1m
     input_series:
-      # Fail phut 2-5, Job bi xoa phut 6-8 (stale: Prometheus danh dau het series ngay, giong khi
-      # Job bien mat; `_` thi lookback 5 phut tu lap cho trong), Job moi fail lai phut 9-11.
+      # Fails in minutes 2-5, Job deleted in minutes 6-8 (stale: Prometheus ends the series at once, as when
+      # the Job disappears; with `_` the 5-minute lookback would fill the gap), the new Job fails again in minutes 9-11.
       - series: 'kube_job_failed{namespace="shop",job_name="migrate",condition="true"}'
         values: '0 0 1 1 1 1 stale _ _ 1 1 1'
     alert_rule_test:
@@ -95,7 +95,7 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: shop, job_name: migrate }
             exp_annotations:
-              summary: "Job migrate cua lan sync shop that bai (xem ArgoCD va log Job)"
+              summary: "Job migrate of the shop sync failed (see ArgoCD and the Job log)"
       - eval_time: 40m
         alertname: ShopDeployHookFailed
         exp_alerts: []

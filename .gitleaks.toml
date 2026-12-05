@@ -1,7 +1,7 @@
-# gitleaks: bo luat mac dinh, chi bo qua fixture gia co chu dich.
+# gitleaks: default rule set; only intentional fake fixtures are allowlisted.
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Khoa AWS gia trong test cua scripts/memory.mjs (kiem tra bo loc secret)"
+description = "Fake AWS key in the scripts/memory.mjs test (checks the secret filter)"
 regexes = ['''AKIAABCDEFGHIJKLMNOP''']

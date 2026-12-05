@@ -1,7 +1,7 @@
-# Prometheus scrape argocd_app_info cua application controller va canh bao app ket.
-# NetworkPolicy cua ArgoCD (install.yaml) da mo 8082 cho moi namespace. CRD do app monitoring
-# cai: bo qua dry-run neu app do chua sync xong. Khong dat trong bootstrap/argocd: bootstrap.sh
-# kubectl apply thu muc do tren cluster moi, luc chua co CRD.
+# Prometheus scrapes argocd_app_info from the application controller and alerts on stuck apps.
+# ArgoCD's NetworkPolicy (install.yaml) already opens 8082 to every namespace. The CRDs come from the monitoring
+# app: skip dry-run if that app has not finished syncing. Not placed in bootstrap/argocd: bootstrap.sh
+# applies that directory on a fresh cluster, before the CRDs exist.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -24,31 +24,31 @@ metadata:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   groups:
-    # Su co 2026-12-02: shop Degraded/het retry 3,5h ma khong alert nao bao.
+    # Incident 2026-12-02: shop was Degraded/out of retries for 3.5h and no alert fired.
     - name: argocd.apps
       rules:
         - alert: ArgoAppUnhealthy
-          # Sync binh thuong chi Progressing vai phut. max by (name): trang thai doi qua lai
-          # (Progressing <-> Degraded) khong reset bo dem "for".
+          # A normal sync is Progressing for only a few minutes. max by (name): flipping between states
+          # (Progressing <-> Degraded) does not reset the "for" timer.
           expr: max by (name) (argocd_app_info{health_status!="Healthy"}) == 1
           for: 15m
           labels:
             severity: warning
           annotations:
-            summary: "App ArgoCD {{ $labels.name }} khong Healthy hon 15 phut (pod khong Ready, hook loi, sync het retry: xem ArgoCD)"
+            summary: "ArgoCD app {{ $labels.name }} not Healthy for over 15 minutes (pods not Ready, failed hook, sync out of retries: see ArgoCD)"
         - alert: ArgoAppOutOfSync
-          # Auto-sync het retry hoac bi admission chan thi app dung OutOfSync, khong tu len lai.
+          # When auto-sync runs out of retries or admission blocks it, the app stays OutOfSync and does not recover by itself.
           expr: max by (name) (argocd_app_info{sync_status!="Synced"}) == 1
           for: 30m
           labels:
             severity: warning
           annotations:
-            summary: "App ArgoCD {{ $labels.name }} lech Git hon 30 phut (sync loi hoac het retry: xem ArgoCD)"
+            summary: "ArgoCD app {{ $labels.name }} out of sync with Git for over 30 minutes (sync failed or out of retries: see ArgoCD)"
         - alert: ArgoMetricsDown
-          # Khong scrape duoc thi hai alert tren im lang.
+          # If scraping fails, the two alerts above go silent.
           expr: absent(up{job="argocd-metrics"} == 1)
           for: 10m
           labels:
             severity: warning
           annotations:
-            summary: "Prometheus khong scrape duoc argocd-metrics:8082 (alert app ArgoCD dang mu)"
+            summary: "Prometheus cannot scrape argocd-metrics:8082 (ArgoCD app alerts are blind)"

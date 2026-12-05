@@ -1,9 +1,9 @@
-# promtool test rules cho nhom argocd.apps (apps/argocd-monitoring/monitoring.yaml). tests/alerts.test.mjs
-# tach spec cua PrometheusRule ra rules.yaml roi chay file nay. Thoi diem 0 = epoch 0.
+# promtool test rules for group argocd.apps (apps/argocd-monitoring/monitoring.yaml). tests/alerts.test.mjs
+# extracts the PrometheusRule spec into rules.yaml, then runs this file. Time 0 = epoch 0.
 rule_files: [rules.yaml]
 evaluation_interval: 1m
 tests:
-  - name: shop Progressing roi Degraded (nhu su co 2026-12-02) -> alert sau 15m, app khac khong
+  - name: shop Progressing then Degraded (as in the 2026-12-02 incident) -> alert after 15m, other apps none
     interval: 1m
     input_series:
       - series: 'argocd_app_info{name="shop",health_status="Progressing",sync_status="Synced"}'
@@ -21,9 +21,9 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, name: shop }
             exp_annotations:
-              summary: "App ArgoCD shop khong Healthy hon 15 phut (pod khong Ready, hook loi, sync het retry: xem ArgoCD)"
+              summary: "ArgoCD app shop not Healthy for over 15 minutes (pods not Ready, failed hook, sync out of retries: see ArgoCD)"
 
-  - name: auto-sync het retry, app dung OutOfSync -> alert sau 30m
+  - name: auto-sync out of retries, app stuck OutOfSync -> alert after 30m
     interval: 1m
     input_series:
       - series: 'argocd_app_info{name="shop",health_status="Healthy",sync_status="OutOfSync"}'
@@ -37,12 +37,12 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, name: shop }
             exp_annotations:
-              summary: "App ArgoCD shop lech Git hon 30 phut (sync loi hoac het retry: xem ArgoCD)"
+              summary: "ArgoCD app shop out of sync with Git for over 30 minutes (sync failed or out of retries: see ArgoCD)"
       - eval_time: 31m
         alertname: ArgoAppUnhealthy
         exp_alerts: []
 
-  - name: app Healthy, Synced, scrape on -> khong alert
+  - name: app Healthy, Synced, scrape ok -> no alert
     interval: 1m
     input_series:
       - series: 'argocd_app_info{name="shop",health_status="Healthy",sync_status="Synced"}'
@@ -60,7 +60,7 @@ tests:
         alertname: ArgoMetricsDown
         exp_alerts: []
 
-  - name: khong scrape duoc argocd-metrics -> alert sau 10m
+  - name: argocd-metrics cannot be scraped -> alert after 10m
     interval: 1m
     input_series:
       - series: 'up{job="argocd-metrics"}'
@@ -72,7 +72,7 @@ tests:
       - eval_time: 11m
         alertname: ArgoMetricsDown
         exp_alerts:
-          # absent() tren bieu thuc co "== 1" khong giu label job.
+          # absent() on an expression with "== 1" does not keep the job label.
           - exp_labels: { severity: warning }
             exp_annotations:
-              summary: "Prometheus khong scrape duoc argocd-metrics:8082 (alert app ArgoCD dang mu)"
+              summary: "Prometheus cannot scrape argocd-metrics:8082 (ArgoCD app alerts are blind)"

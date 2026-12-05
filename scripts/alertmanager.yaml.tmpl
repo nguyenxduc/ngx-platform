@@ -1,6 +1,6 @@
-# Config Alertmanager. scripts/alert-email.sh dung file nay thanh Secret monitoring/alertmanager-email
-# (alertmanagerSpec.configSecret). Chu in hoa boc hai dau gach duoi la placeholder: script thay bang gia
-# tri trong file env o may nguoi chay; dia chi va mat khau khong vao Git (repo public).
+# Alertmanager config. scripts/alert-email.sh turns this file into Secret monitoring/alertmanager-email
+# (alertmanagerSpec.configSecret). Upper-case words wrapped in double underscores are placeholders: the script fills them
+# from the env file on the operator's machine; addresses and passwords never enter Git (public repo).
 global:
   resolve_timeout: 5m
   smtp_smarthost: __SMTP_HOST__
@@ -15,22 +15,22 @@ route:
   group_interval: 5m
   repeat_interval: 12h
   routes:
-    # Watchdog luon bat (de kiem duong alert), InfoInhibitor chi de chan alert info: khong gui.
+    # Watchdog always fires (to test the alert path), InfoInhibitor only mutes info alerts: do not send.
     - receiver: "null"
       matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
-    # Alert info cua kube-prometheus-stack (vd CPUThrottlingHigh) qua on cho email.
+    # kube-prometheus-stack info alerts (e.g. CPUThrottlingHigh) are too noisy for email.
     - receiver: "null"
       matchers: ['severity = "info"']
 receivers:
   - name: "null"
-  # Ten "email" giu nguyen: alert-email.sh --test kiem config dang chay co receiver nay.
+  # Keep the name "email": alert-email.sh --test checks that the running config has this receiver.
   - name: email
     email_configs:
       - to: __ALERT_EMAIL_TO__
         send_resolved: true
-    # agent-webhook start: chi co khi file env co AGENT_WEBHOOK_TOKEN (render bo khoi nay neu khong).
-    # scripts/agent-runner.mjs tren may host: k8s-investigator dieu tra, mo GitHub issue, resolved thi dong.
-    # Runner khong chay thi Alertmanager chi log loi webhook, email van gui.
+    # agent-webhook start: only present when the env file has AGENT_WEBHOOK_TOKEN (render drops this block otherwise).
+    # scripts/agent-runner.mjs on the host: k8s-investigator investigates, opens a GitHub issue, closes it on resolve.
+    # If the runner is down, Alertmanager only logs the webhook error; email still goes out.
     webhook_configs:
       - url: http://host.k3d.internal:9099/alert
         send_resolved: true
@@ -39,7 +39,7 @@ receivers:
           authorization:
             credentials: __AGENT_WEBHOOK_TOKEN__
     # agent-webhook end
-# Giong mac dinh cua kube-prometheus-stack: alert nang hon chan alert nhe cung ten, cung namespace.
+# Same as the kube-prometheus-stack default: a more severe alert mutes a milder one with the same name and namespace.
 inhibit_rules:
   - source_matchers: ['severity = "critical"']
     target_matchers: ['severity =~ "warning|info"']

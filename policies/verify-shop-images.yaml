@@ -1,6 +1,6 @@
-# Lop thu hai sau promote.yml: du ai do sua tay manifest hay kubectl set image,
-# pod trong namespace shop chi chay duoc image app DA KY boi workflow DevSecOps
-# tren main (cosign keyless, chung chi Fulcio + log Rekor).
+# Second layer after promote.yml: even if someone edits a manifest by hand or runs kubectl set image,
+# pods in namespace shop can only run app images SIGNED by the DevSecOps workflow
+# on main (cosign keyless, Fulcio certificate + Rekor log).
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
 metadata:
@@ -39,4 +39,4 @@ spec:
         .filter(i, i.startsWith('ghcr.io/nguyenxduc/electric-ecommerce-'))
         .map(i, verifyImageSignatures(i, [attestors.devsecops]))
         .all(n, n > 0)
-      message: "Image app phai duoc ky boi devsecops.yml tren main (cosign keyless)."
+      message: "App image must be signed by devsecops.yml on main (cosign keyless)."

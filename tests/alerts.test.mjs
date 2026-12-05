@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Chay promtool tren PrometheusRule (shop, ArgoCD), cung ban Prometheus voi cluster (pin digest).
-// May dev khong co docker thi bo qua; tren CI (bien CI) luon chay.
+// Runs promtool on the PrometheusRules (shop, ArgoCD), same Prometheus version as the cluster (pinned digest).
+// Skipped on a dev machine without docker; always runs on CI (CI variable).
 const PROMTOOL_IMAGE =
   "quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const hasDocker = spawnSync("docker", ["version"], { stdio: "ignore" }).status === 0;
 
-// spec cua PrometheusRule chinh la file rules cua promtool, chi lui thut dong 2 cot.
+// A PrometheusRule spec is a promtool rules file, only indented by 2 columns.
 function rulesFile(path) {
   const doc = readFileSync(join(root, path), "utf8")
     .split(/^---$/m)
@@ -27,16 +27,16 @@ const SUITES = [
   ["argocd", "apps/argocd-monitoring/monitoring.yaml", "tests/argocd-alerts.promtool.yaml"],
 ];
 
-// Tren CI khong duoc lang le bo qua: thieu docker thi test fail.
+// On CI never skip silently: without docker the test fails.
 for (const [name, rules, cases] of SUITES)
-test(`alert ${name} đúng kịch bản (promtool check + test rules)`, { skip: !hasDocker && !process.env.CI && "không có docker" }, () => {
+test(`alert ${name} matches its scenarios (promtool check + test rules)`, { skip: !hasDocker && !process.env.CI && "no docker" }, () => {
   const dir = mkdtempSync(join(tmpdir(), "promtool-"));
   try {
-    chmodSync(dir, 0o755); // container chay user nobody: thu muc mkdtemp mac dinh 0700
+    chmodSync(dir, 0o755); // the container runs as nobody: mkdtemp directories default to 0700
     writeFileSync(join(dir, "rules.yaml"), rulesFile(rules));
     copyFileSync(join(root, cases), join(dir, "test.yaml"));
     const run = (...args) =>
-      // promtool khong can mang, chi doc file: tat mang, mount chi doc.
+      // promtool needs no network, only reads files: network off, read-only mount.
       spawnSync("docker", ["run", "--rm", "--network", "none", "-v", `${dir}:/w:ro`, "-w", "/w", "--entrypoint", "promtool", PROMTOOL_IMAGE, ...args], {
         encoding: "utf8",
       });

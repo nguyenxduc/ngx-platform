@@ -1,8 +1,8 @@
-# OpenSSF Scorecard: cham diem thuc hanh supply chain (pin action, quyen token, branch protection,
-# SAST, dependency update...). Ket qua len tab Security (SARIF) va api.scorecard.dev (badge README).
-# publish_results bat buoc job chay scorecard chi gom cac action duoc duyet.
-# scorecard-action la Docker action chay image theo tag (khong pin digest duoc): job do chi giu
-# id-token (ky ket qua publish); upload SARIF (security-events: write) nam o job rieng.
+# OpenSSF Scorecard: scores supply-chain practices (pinned actions, token permissions, branch protection,
+# SAST, dependency updates...). Results go to the Security tab (SARIF) and api.scorecard.dev (README badge).
+# publish_results requires the job that runs scorecard to use only approved actions.
+# scorecard-action is a Docker action that runs an image by tag (its digest cannot be pinned): that job only holds
+# id-token (to sign the published results); the SARIF upload (security-events: write) runs in a separate job.
 name: Scorecard
 
 on:
@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-      id-token: write # ky ket qua gui api.scorecard.dev (publish_results)
+      id-token: write # sign the results sent to api.scorecard.dev (publish_results)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,7 @@ jobs:
     needs: analysis
     runs-on: ubuntu-latest
     permissions:
-      security-events: write # upload SARIF len code scanning
+      security-events: write # upload SARIF to code scanning
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

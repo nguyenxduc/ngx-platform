@@ -1,6 +1,6 @@
-# Alert cho chinh ArgoCD (app ket Degraded/OutOfSync). App rieng, khong nam trong app `argocd`:
-# bootstrap.sh kubectl apply bootstrap/argocd khi chua co CRD cua Prometheus Operator.
-# AppProject hep: chi ServiceMonitor/PrometheusRule trong namespace argocd.
+# Alerts for ArgoCD itself (apps stuck Degraded/OutOfSync). Separate app, not part of the `argocd` app:
+# bootstrap.sh applies bootstrap/argocd before the Prometheus Operator CRDs exist.
+# Narrow AppProject: only ServiceMonitor/PrometheusRule in namespace argocd.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -36,7 +36,7 @@ spec:
     automated:
       prune: true
       selfHeal: true
-    # Cluster moi: CRD do app monitoring cai sau; retry den khi co.
+    # Fresh cluster: the monitoring app installs the CRDs later; retry until they exist.
     retry:
       limit: 10
       backoff:

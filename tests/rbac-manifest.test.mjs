@@ -3,29 +3,29 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// Kiểm tĩnh manifest RBAC của agent: chạy trong CI để không thêm quyền ghi/đọc secret vào agent-ro.
-// Bỏ dòng comment để chữ "secrets" trong lời giải thích không bị tính là quyền.
+// Static check of the agent's RBAC manifest: runs in CI so no write or secret-read permission gets added to agent-ro.
+// Comment lines are dropped so the word "secrets" in an explanation does not count as a permission.
 const rbac = readFileSync(fileURLToPath(new URL("../apps/platform-rbac/rbac.yaml", import.meta.url)), "utf8")
   .split("\n")
   .filter((line) => !line.trimStart().startsWith("#"))
   .join("\n");
 const app = readFileSync(fileURLToPath(new URL("../clusters/local/platform-rbac.yaml", import.meta.url)), "utf8");
 
-test("ClusterRole agent-ro không có wildcard, secret, exec", () => {
-  assert.doesNotMatch(rbac, /resources:\s*\["\*"\]/, "không được dùng resources: [\"*\"]");
-  assert.doesNotMatch(rbac, /verbs:\s*\[[^\]]*\*/, "không được dùng verbs *");
-  assert.doesNotMatch(rbac, /\bsecrets?\b/, "agent-ro không được có quyền trên secret");
-  assert.doesNotMatch(rbac, /pods\/exec/, "agent-ro không được exec");
-  assert.doesNotMatch(rbac, /cluster-admin/, "không được bind cluster-admin");
+test("ClusterRole agent-ro has no wildcard, secret or exec", () => {
+  assert.doesNotMatch(rbac, /resources:\s*\["\*"\]/, "must not use resources: [\"*\"]");
+  assert.doesNotMatch(rbac, /verbs:\s*\[[^\]]*\*/, "must not use verbs *");
+  assert.doesNotMatch(rbac, /\bsecrets?\b/, "agent-ro must have no permission on secrets");
+  assert.doesNotMatch(rbac, /pods\/exec/, "agent-ro must not exec");
+  assert.doesNotMatch(rbac, /cluster-admin/, "must not bind cluster-admin");
 });
 
-test("mọi roleRef trong apps/platform-rbac trỏ tới agent-ro", () => {
+test("every roleRef in apps/platform-rbac points to agent-ro", () => {
   const roleRefs = [...rbac.matchAll(/roleRef:\s*\n(?:\s+.*\n)*?\s+name:\s*(\S+)/g)].map((m) => m[1]);
-  assert.ok(roleRefs.length > 0, "phải có ít nhất một roleRef");
+  assert.ok(roleRefs.length > 0, "needs at least one roleRef");
   for (const name of roleRefs) assert.equal(name, "agent-ro");
 });
 
-test("Application platform-rbac dùng AppProject riêng, không dùng default", () => {
+test("Application platform-rbac uses its own AppProject, not default", () => {
   assert.match(app, /kind: AppProject[\s\S]*name: platform-rbac/);
   assert.match(app, /project: platform-rbac/);
   assert.doesNotMatch(app, /project: default/);

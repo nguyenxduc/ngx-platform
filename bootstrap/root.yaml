@@ -1,4 +1,4 @@
-# Application goc (app-of-apps): moi Application con nam trong clusters/local/.
+# Root Application (app-of-apps): every child Application lives in clusters/local/.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
