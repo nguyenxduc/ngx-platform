@@ -5,7 +5,7 @@
 // GH_TOKEN/KUBECONFIG come from .claude/settings.local.json and must pass the same check as session-check
 // (fine-grained PAT + agent-ro kubeconfig). The child agent never gets GH_TOKEN: the runner posts the issue itself.
 import { createHash, timingSafeEqual } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -77,8 +77,8 @@ export function prompt(job) {
   ].join("\n");
 }
 
-// Public repo: the report quotes logs verbatim, so secrets are masked before posting.
-// shortcut: only catches common secret shapes; for more certainty run gitleaks on the body before posting.
+// Public repo: the report quotes logs verbatim, so secrets are masked before posting. Only common shapes:
+// scan() runs gitleaks on the final body as a second net.
 const SECRETS = [
   /\b(?:gh[pousr]_|github_pat_)\w+/g,
   /\bsk-[\w-]{16,}/g,
@@ -86,24 +86,54 @@ const SECRETS = [
   /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g,
   /\bAIza[\w-]{35}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /(\w+:\/\/[^\s:@/]+:)[^\s@/]+(?=@)/g,
+  // user may be empty (redis://:pass@), password may hold "/" (base64).
+  /(\w+:\/\/[^\s:@/]*:)[^\s@]+(?=@)/g,
   /(\bBearer\s+)\S+/gi,
   /((?:client-key|client-certificate|certificate-authority)-data:\s*)\S+/g,
   /("?(?:password|passwd|pwd|secret|token|api[_-]?key)"?\s*[=:]\s*"?)[^\s",}]+/gi,
+  // Email addresses (Alertmanager status shows recipients and the SMTP sender). Must stay after the URL-credential
+  // rule: run first, it eats the @ of user:pass@host.tld and leaves part of the password. Letters-only TLD keeps
+  // image digests (x@sha256:...) and package versions (lodash@4.17.21) readable.
+  /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b/g,
 ];
 export const redact = (s) =>
   SECRETS.reduce((t, re) => t.replace(re, (_, keep) => (typeof keep === "string" ? keep : "") + "[REDACTED]"), s);
 
 // 4-backtick fence: every run of 3+ backticks in the content is replaced, so it cannot close the fence; an @mention inside a fence sends no notification.
-const fence = (s) => "````\n" + redact(s).slice(0, MAX_SECTION).replace(/`{3,}/g, "'''") + "\n````";
+// Cut before redact (its URL/email rules are O(n^2) on hostile input), with margin so a secret on the edge still matches.
+const fence = (s) => "````\n" + redact(s.slice(0, 4 * MAX_SECTION)).slice(0, MAX_SECTION).replace(/`{3,}/g, "'''") + "\n````";
 
 export const marker = (id) => `<!-- agent-triage:${id} -->`;
 
+const header = (job) => [
+  marker(job.id),
+  "Alert firing. `k8s-investigator` ran automatically (read-only, context `agent-ro`); nothing was changed.",
+  "The report is evidence for a human: a fix still goes through a PR. This issue closes when the alert resolves.",
+];
+
+// Same image as the CI Secret scan job; bump both together.
+const GITLEAKS = "ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f";
+const gitleaks = (input) =>
+  // Timeout (hung daemon, slow first pull) gives status null: "did not run", so the report is still withheld.
+  spawnSync("docker", ["run", "--rm", "-i", GITLEAKS, "stdin", "--no-banner", "--redact", "--exit-code", "1"], {
+    input,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+
+// Second net after redact(). Fail closed: returns why the body must not be posted (finding or scan error), else null.
+export function scan(body, run = gitleaks) {
+  const r = run(body);
+  if (r.status === 0) return null;
+  return r.status === 1 ? "gitleaks found a possible secret" : `gitleaks did not run (${r.error?.message ?? `exit ${r.status}`})`;
+}
+
+export const withheldBody = (job, why) =>
+  [...header(job), "", `Report and alert data withheld: ${why}. The report is in the runner's console.`].join("\n");
+
 export function issueBody(job, report) {
   return [
-    marker(job.id),
-    "Alert firing. `k8s-investigator` ran automatically (read-only, context `agent-ro`); nothing was changed.",
-    "The report is evidence for a human: a fix still goes through a PR. This issue closes when the alert resolves.",
+    ...header(job),
     "",
     "### Agent report",
     fence(report),
@@ -137,7 +167,16 @@ async function handle(job, gh, childEnv) {
   }
   if (n) return; // this alert group already has an open issue
   const report = await investigate(job, childEnv).catch((e) => `Agent did not finish: ${e.message}`);
-  const url = gh(["issue", "create", "--title", job.title, "--body-file", "-"], issueBody(job, report));
+  let body = issueBody(job, report);
+  const why = scan(body);
+  if (why) {
+    // Report quotes untrusted pod logs: strip control characters (ANSI/OSC escapes) before they reach the terminal.
+    // Unredacted: do not redirect the runner's output to a file.
+    const plain = report.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+    console.error(`agent-runner: ${job.title}: ${why}; report withheld from the issue:\n${plain}`);
+    body = withheldBody(job, why);
+  }
+  const url = gh(["issue", "create", "--title", job.title, "--body-file", "-"], body);
   console.log(`agent-runner: ${job.title} -> ${url.trim()}`);
 }
 

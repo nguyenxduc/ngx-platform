@@ -10,3 +10,4 @@ kubeconfig*
 .claude/settings.local.json
 .omc/
 out/
+*.code-workspace
