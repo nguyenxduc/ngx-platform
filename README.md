@@ -244,7 +244,9 @@ tests/                   node:test: guard, session check, alerts (promtool), net
 - DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering). CoreDNS now logs
   every query to Loki ([apps/dns](apps/dns/coredns-custom.yaml)); the name allowlist will be built from
   that traffic and enforced in a later change.
-- No runtime threat detection (Falco / Tetragon) yet.
+- Runtime threat detection is detect-only: [Falco](clusters/local/falco.yaml) logs events to Loki, but does
+  not alert until its default rules are tuned against real noise. On k3d both nodes share one kernel, so
+  events are duplicated and some lack pod metadata.
 - The agent runner lives on the host, not in the cluster, on purpose: the cluster runs on the same
   laptop, so moving the runner in would still triage nothing while the laptop sleeps, and would put an
   LLM API key and a GitHub token inside the cluster. Revisit when the cluster moves off the laptop.

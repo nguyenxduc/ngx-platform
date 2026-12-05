@@ -1,0 +1,86 @@
+# Falco: runtime threat detection from syscalls (modern eBPF, no kernel module; the WSL2 6.6 kernel has BTF).
+# Chart version, rules and plugin are pinned. Phase 1: detect only. Events go to stdout as JSON and Alloy ships them to Loki
+# ({namespace="falco"}). No Alertmanager output yet: the default rules are tuned against this cluster's real
+# noise first, so they do not flood email or trigger paid agent-runner runs. Phase 2 enables falcosidekick ->
+# Alertmanager (endpoint /api/v2/alerts: Alertmanager 0.35 has no v1).
+# k3d: both nodes share one kernel, so each Falco sees every node's syscalls. Expect duplicate events, and
+# events from the other node's containers without pod metadata (each Falco only reads its own node's containerd).
+# Dedicated AppProject: the chart may only create the falco namespace and the kinds it renders today. A chart
+# bump that adds RBAC or cluster-scoped objects fails to sync instead of being applied silently.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: falco
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://falcosecurity.github.io/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: falco
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ConfigMap
+    - group: apps
+      kind: DaemonSet
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: falco
+  namespace: argocd
+spec:
+  project: falco
+  source:
+    repoURL: https://falcosecurity.github.io/charts
+    chart: falco
+    targetRevision: 9.2.2
+    helm:
+      valuesObject:
+        driver:
+          kind: modern_ebpf
+          modernEbpf:
+            # Capabilities (BPF, PERFMON, SYS_RESOURCE, SYS_PTRACE) instead of a privileged container.
+            leastPrivileged: true
+        collectors:
+          containerEngine:
+            # Rules and plugin are pinned by digest and falcoctl verifies their signatures: what Falco loads
+            # changes only with a commit. Bump: new tag -> digest from ghcr.io, falcoctl artifact install to test.
+            pluginRef: ghcr.io/falcosecurity/plugins/plugin/container@sha256:b754131d80b2487aa1438087738d7ec096a70f29473cecd03cf14bfa8e29df1a # 0.7.6
+            # k3s containerd only: no docker/podman/crio sockets mounted from the node. Accepted risk: the chart mounts
+            # /run/k3s/containerd read-write (no readOnly option) and that socket is root on the node, so a
+            # compromised Falco pod owns the node. The alternative, no container plugin, loses pod metadata on events.
+            engines:
+              docker: { enabled: false }
+              podman: { enabled: false }
+              containerd: { enabled: false }
+              cri: { enabled: true, sockets: ["/run/k3s/containerd/containerd.sock"] }
+              lxc: { enabled: false }
+              libvirt_lxc: { enabled: false }
+              bpm: { enabled: false }
+        falco:
+          json_output: true
+        falcoctl:
+          artifact:
+            follow:
+              enabled: false
+          config:
+            artifact:
+              install:
+                resolveDeps: false
+                refs:
+                  - ghcr.io/falcosecurity/rules/falco-rules@sha256:213c9bb201088fa23e7fe51e595ce52292ff55fa7a4d43b2628287f92b1d66d0 # 5.2.0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: falco
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
