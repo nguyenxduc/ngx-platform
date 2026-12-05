@@ -1,0 +1,13 @@
+# k3s CoreDNS imports /etc/coredns/custom/*.override into its main server block (optional ConfigMap coredns-custom).
+# Phase 1 of DNS egress filtering: log every query so the allowlist (phase 2) is built from real traffic, not guesses.
+# Alloy ships the lines to Loki. Outside names seen in the last 24h (Grafana Explore, Loki):
+#   sum by (name) (count_over_time({namespace="kube-system", container="coredns"} !~ `cluster\.local\. `
+#     | regexp `"[A-Z0-9]+ IN (?P<name>\S+) ` [24h]))
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  log.override: |
+    log

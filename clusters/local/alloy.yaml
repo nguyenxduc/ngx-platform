@@ -51,6 +51,21 @@ spec:
 
               loki.source.kubernetes "pods" {
                 targets    = discovery.relabel.pods.output
+                forward_to = [loki.process.coredns.receiver]
+              }
+
+              // CoreDNS query log (apps/dns): drop names ending in cluster.local (the kubernetes plugin answers them,
+              // never forwarded), so a pod cannot fill Loki with them. Reverse (.arpa) lookups stay: unknown ones are
+              // forwarded upstream and could carry exfiltrated data.
+              loki.process "coredns" {
+                stage.match {
+                  selector = "{namespace=\"kube-system\", container=\"coredns\"}"
+                  stage.drop {
+                    // Trailing space = end of the query name: x.cluster.local.evil.com stays logged.
+                    expression          = `cluster\.local\. `
+                    drop_counter_reason = "coredns_internal_name"
+                  }
+                }
                 forward_to = [loki.write.default.receiver]
               }
 
