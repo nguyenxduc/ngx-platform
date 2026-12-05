@@ -235,12 +235,15 @@ tests/                   node:test: guard, session check, alerts (promtool), net
   laptop disk: there is no off-site copy.
 - The agent's PAT reduces risk but is not a hard boundary (owner credentials on the same OS user). Next:
   run the agent as a separate OS user or GitHub App, plus CODEOWNERS review on `.github/`, `policies/`,
-  `tests/`, `.claude/` and `scripts/` (the scheduled backup pull runs merged `main` on the host with
-  the admin kubeconfig, so an agent-merged script change runs there the next morning).
+  `tests/`, `.claude/`, `scripts/` (the scheduled backup pull runs merged `main` on the host with
+  the admin kubeconfig, so an agent-merged script change runs there the next morning), `apps/dns/` and
+  `clusters/local/` (the dns AppProject can write any ConfigMap in kube-system).
 - The app repository's `main` requires a pull request with all 9 DevSecOps checks green, admins
   included, and blocks force pushes. It needs no approving review (solo project), so anyone holding the
   owner's credentials can still merge a green PR, and admission would accept the signed image.
-- DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering).
+- DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering). CoreDNS now logs
+  every query to Loki ([apps/dns](apps/dns/coredns-custom.yaml)); the name allowlist will be built from
+  that traffic and enforced in a later change.
 - No runtime threat detection (Falco / Tetragon) yet.
 - The agent runner lives on the host, not in the cluster, on purpose: the cluster runs on the same
   laptop, so moving the runner in would still triage nothing while the laptop sleeps, and would put an
