@@ -21,6 +21,7 @@ spec:
   # shortcut: 1 replica because Socket.IO has no Redis adapter yet (chat/notifications would split across pods);
   # add the adapter before enabling an HPA.
   replicas: 1
+  revisionHistoryLimit: 3 # same reason as web.yaml
   selector:
     matchLabels:
       app: api

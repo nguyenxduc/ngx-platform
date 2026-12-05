@@ -48,6 +48,14 @@ rules:
   - apiGroups: [monitoring.coreos.com]
     resources: [servicemonitors, podmonitors, prometheusrules, prometheuses, alertmanagers]
     verbs: [get, list, watch]
+  # Read firing alerts/silences through the API server proxy. GET only: no POST, so no creating or expiring
+  # silences. Query /api/v2/alerts and /api/v2/silences only: /api/v2/status shows the alert email addresses
+  # in plain text, never paste it into issues, PRs or memory. shortcut: a ClusterRole name match applies in every namespace (only monitoring has this service);
+  # move to a Role in monitoring if the platform-rbac AppProject ever allows namespaced RBAC there.
+  - apiGroups: [""]
+    resources: [services/proxy]
+    resourceNames: ["monitoring-kube-prometheus-alertmanager:9093", "monitoring-kube-prometheus-alertmanager:http-web"]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -2,7 +2,7 @@
 
 <!-- Generated from log.jsonl by `node scripts/memory.mjs index`. Do not edit by hand. -->
 
-## Security pins (10) — read before anything else
+## Security pins (11) — read before anything else
 
 - [k8s] The agent only uses a read-only kube context; every cluster change goes through a PR to this repo, then ArgoCD syncs.
 - [secrets] Never commit kubeconfigs, .env or tfstate; app secrets come from External Secrets, never from values.yaml.
@@ -14,6 +14,7 @@
 - [harness] The agent is only safe in a session opened at D:\ngx-platform: the guard/session-check hooks, the gh PAT env (no Administration/Workflows write) and the agent-ro KUBECONFIG load from this repo's .claude. A session from the app repo has none. No OK from session-check: no merge.
 - [harness] Claude Code's Bash(prefix:*) allowlist only matches a prefix: trailing flags slip through (-o go-template-file reads host files, --server sends the token out). The unattended agent must go through guard.mjs strictReason (NGX_AGENT_RUNNER=1).
 - [harness] A human-run admin script scheduled on the host must run from a separate clone reset to origin/main, never from D:/ngx-platform: the agent edits and switches branches there, so a scheduled run would execute unmerged changes with admin rights.
+- [monitoring] agent-ro may GET Alertmanager through the API server proxy: read /api/v2/alerts and /api/v2/silences only. /api/v2/status masks passwords but shows the SMTP sender and alert recipient addresses; never paste it into issues, PRs or memory.
 
 ## agent
 
