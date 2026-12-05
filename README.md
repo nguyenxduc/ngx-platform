@@ -237,8 +237,9 @@ tests/                   node:test: guard, session check, alerts (promtool), net
   run the agent as a separate OS user or GitHub App, plus CODEOWNERS review on `.github/`, `policies/`,
   `tests/`, `.claude/` and `scripts/` (the scheduled backup pull runs merged `main` on the host with
   the admin kubeconfig, so an agent-merged script change runs there the next morning).
-- The app repository's `main` is unprotected (solo project, direct pushes). Admission still requires a
-  signature from that repository's `main` workflow, but a malicious push to app `main` would be signed.
+- The app repository's `main` requires a pull request with all 9 DevSecOps checks green, admins
+  included, and blocks force pushes. It needs no approving review (solo project), so anyone holding the
+  owner's credentials can still merge a green PR, and admission would accept the signed image.
 - DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering).
 - No runtime threat detection (Falco / Tetragon) yet.
 - The agent runner lives on the host, not in the cluster, on purpose: the cluster runs on the same
