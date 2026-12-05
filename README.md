@@ -158,6 +158,17 @@ flowchart TB
 - Nightly `pg_dump` to a PVC (7 kept); [pg-backup-pull.sh](scripts/pg-backup-pull.sh) copies new dumps
   to the host with sha256 checks; [pg-restore.sh](scripts/pg-restore.sh) restores in a single
   transaction.
+- Daily host copy: register the pull once as a Windows scheduled task (run it yourself: the script uses
+  your admin kubeconfig, never the agent's). The task runs the script from a separate clone, reset to
+  `origin/main` before each run, never from the working tree where the agent edits and switches
+  branches. `StartWhenAvailable` runs a missed pull after the laptop wakes; a pull that starts before
+  that night's dump finishes copies it the next day. Check `~/ngx-backups/pull.log` for failures.
+
+  ```powershell
+  git clone https://github.com/nguyenxduc/ngx-platform.git $HOME\ngx-platform-main
+  $a = New-ScheduledTaskAction -Execute "C:\Program Files\Git\bin\bash.exe" -Argument '-c "R=~/ngx-platform-main; B=~/ngx-backups; mkdir -p $B && { git -C $R fetch -q origin main && git -C $R reset -q --hard origin/main && $R/scripts/pg-backup-pull.sh $B; } >> $B/pull.log 2>&1"'
+  Register-ScheduledTask -TaskName ngx-pg-backup-pull -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 03:00) -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+  ```
 
 ## Case studies
 
@@ -220,14 +231,18 @@ tests/                   node:test: guard, session check, alerts (promtool), net
 
 ## Known limitations and next steps
 
-- Single-node local cluster; backups share the node until pulled to the host.
+- Single-node local cluster. Backups leave the node daily (scheduled host pull) but stay on the same
+  laptop disk: there is no off-site copy.
 - The agent's PAT reduces risk but is not a hard boundary (owner credentials on the same OS user). Next:
   run the agent as a separate OS user or GitHub App, plus CODEOWNERS review on `.github/`, `policies/`,
-  `tests/` and `.claude/`.
+  `tests/`, `.claude/` and `scripts/` (the scheduled backup pull runs merged `main` on the host with
+  the admin kubeconfig, so an agent-merged script change runs there the next morning).
 - The app repository's `main` is unprotected (solo project, direct pushes). Admission still requires a
   signature from that repository's `main` workflow, but a malicious push to app `main` would be signed.
 - DNS egress is open to every pod (DNS tunnelling is possible without CoreDNS filtering).
 - No runtime threat detection (Falco / Tetragon) yet.
-- The agent runner lives on the host, not in the cluster: no alerts are triaged while the laptop sleeps.
+- The agent runner lives on the host, not in the cluster, on purpose: the cluster runs on the same
+  laptop, so moving the runner in would still triage nothing while the laptop sleeps, and would put an
+  LLM API key and a GitHub token inside the cluster. Revisit when the cluster moves off the laptop.
   Report redaction is pattern-based, not a full secret scanner. The investigator proposes a fix but does
   not open the PR; that stays with a human or the interactive agent.
