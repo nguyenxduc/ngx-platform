@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 // Latin Extended Additional). Escaped so this file does not match itself. Vietnamese typed without
 // diacritics is not caught.
 const VIETNAMESE =
-  /[ĂăÂâĐđÊêÔôƠơƯưẠ-ỹ]/;
+  /[\u0102\u0103\u00C2\u00E2\u0110\u0111\u00CA\u00EA\u00D4\u00F4\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]/;
 
 // shortcut: human-run scripts the agent's guard will not touch, still in Vietnamese. Delete each entry
 // once its file is translated.
@@ -38,6 +38,6 @@ test("tracked files contain no Vietnamese text", () => {
 });
 
 test("the detector flags Vietnamese letters and passes English punctuation", () => {
-  for (const s of ["đường", "Lệnh", "ĐÂƯ"]) assert.match(s, VIETNAMESE);
+  for (const s of ["\u0111\u01B0\u1EDDng", "L\u1EC7nh", "\u0110\u00C2\u01AF"]) assert.match(s, VIETNAMESE);
   assert.doesNotMatch("Café naïve — → ✓ ✗ … × [apply-gate] OK", VIETNAMESE);
 });
