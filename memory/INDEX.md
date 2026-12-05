@@ -2,7 +2,7 @@
 
 <!-- Generated from log.jsonl by `node scripts/memory.mjs index`. Do not edit by hand. -->
 
-## Security pins (9) — read before anything else
+## Security pins (10) — read before anything else
 
 - [k8s] The agent only uses a read-only kube context; every cluster change goes through a PR to this repo, then ArgoCD syncs.
 - [secrets] Never commit kubeconfigs, .env or tfstate; app secrets come from External Secrets, never from values.yaml.
@@ -13,6 +13,7 @@
 - [harness] ~/.ngx-platform holds passwords (DB/SMTP/Grafana env) and the deploy key: settings.json denies Read(~/.ngx-platform/**), the guard blocks .ngx-platform + .env. The guard checks each segment (cd && cat slips): only a net. A Gmail App Password opens the whole mailbox: use a dedicated sender.
 - [harness] The agent is only safe in a session opened at D:\ngx-platform: the guard/session-check hooks, the gh PAT env (no Administration/Workflows write) and the agent-ro KUBECONFIG load from this repo's .claude. A session from the app repo has none. No OK from session-check: no merge.
 - [harness] Claude Code's Bash(prefix:*) allowlist only matches a prefix: trailing flags slip through (-o go-template-file reads host files, --server sends the token out). The unattended agent must go through guard.mjs strictReason (NGX_AGENT_RUNNER=1).
+- [harness] A human-run admin script scheduled on the host must run from a separate clone reset to origin/main, never from D:/ngx-platform: the agent edits and switches branches there, so a scheduled run would execute unmerged changes with admin rights.
 
 ## agent
 
@@ -38,6 +39,7 @@
 - 2026-11-28 [gotcha] Pushed straight to main and applied an Application directly with kubectl to verify, both against CLAUDE.md (PR-only). From now on only branches + PRs; the guard blocks pushes to main.
 - 2026-11-28 [gotcha] Branch protection on main returns 403 because the repo is private on the free plan; the Apply Gate cannot be enforced through GitHub settings. Enforcing it needs a paid plan or a public repo.
 - 2026-11-26 [gotcha] The app's GitHub repo is nguyenxduc/electric-ecommerce (local folder ngx-e-commerce); nguyenxduc/ngx-e-commerce is a DIFFERENT repo. Check git remote -v before calling gh api.
+- 2026-12-05 [note] The agent's fine-grained PAT can READ any public repo, including electric-ecommerce; writes stay limited to ngx-platform. Use it to read app check names, not to change app settings.
 
 ## harness
 
