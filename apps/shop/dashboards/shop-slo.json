@@ -15,7 +15,7 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Request rate theo route",
+      "title": "Request rate by route",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -49,7 +49,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Ty le loi 5xx",
+      "title": "5xx error rate",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -127,7 +127,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Memory theo pod",
+      "title": "Memory by pod",
       "gridPos": {
         "h": 8,
         "w": 12,
