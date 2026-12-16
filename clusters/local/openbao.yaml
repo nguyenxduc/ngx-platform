@@ -1,0 +1,125 @@
+# OpenBao (open-source Vault fork): the source of truth for app secrets; External Secrets Operator copies them
+# into Kubernetes Secrets (clusters/local/external-secrets.yaml). Chart version is pinned.
+# Standalone (one pod, pebbledb on a PVC), sealed after every restart: unseal with scripts/openbao-init.sh
+# (human-run, idempotent). The unseal key and root token never enter Git or the cluster: scripts/openbao-init.sh keeps
+# them in ~/.ngx-platform/openbao-init.json.
+# Dedicated AppProject: the chart may only create the kinds it renders today, in its own namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: openbao
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://openbao.github.io/openbao-helm
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: openbao
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    # No ClusterRoleBinding: the chart is pinned by version, not digest. The auth-delegator binding lives in
+    # Git instead (apps/platform-rbac/openbao-auth-delegator.yaml).
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: StatefulSet
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openbao
+  namespace: argocd
+spec:
+  project: openbao
+  source:
+    repoURL: https://openbao.github.io/openbao-helm
+    chart: openbao
+    targetRevision: 0.30.8
+    helm:
+      valuesObject:
+        injector:
+          enabled: false
+        csi:
+          enabled: false
+        ui:
+          enabled: false
+        server:
+          authDelegator:
+            enabled: false
+          standalone:
+            enabled: true
+            # In-cluster HTTP: only ESO and the openbao namespace can reach port 8200 (networkPolicy below).
+            # shortcut: no TLS on the listener; local-ca is name-constrained to *.localhost and cannot sign
+            # *.svc names. Upgrade with a separate in-cluster CA when the cluster leaves the laptop.
+            config: |
+              ui = false
+              listener "tcp" {
+                tls_disable = 1
+                address = "[::]:8200"
+                cluster_address = "[::]:8201"
+              }
+              storage "pebbledb" {
+                path = "/openbao/data/pebbledb"
+              }
+              # Declared here: OpenBao refuses audit devices created through the API by default.
+              # stdout goes to the pod log, which Alloy ships to Loki.
+              audit "file" "stdout" {
+                options {
+                  file_path = "stdout"
+                }
+              }
+          dataStorage:
+            size: 1Gi
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          statefulSet:
+            securityContext:
+              container:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          # The start script copies its config to /tmp; the root filesystem stays read-only.
+          volumes:
+            - name: tmp
+              emptyDir: {}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          networkPolicy:
+            enabled: true
+            ingress:
+              - from:
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: external-secrets
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: openbao
+                ports:
+                  - port: 8200
+                    protocol: TCP
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openbao
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    syncOptions:
+      - CreateNamespace=true

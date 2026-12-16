@@ -243,6 +243,25 @@ critical name constraints (DNS `localhost`, IPs `127.0.0.0/8` and `::1`), so eve
 sign for other sites; anyone with cluster admin can still read its key and sign `*.localhost` names.
 Remove it with `certmgr.msc` (Trusted Root Certification Authorities) when you delete the cluster.
 
+### Secrets (OpenBao + External Secrets)
+
+OpenBao runs in namespace `openbao` (one pod, data on a PVC) and External Secrets Operator in
+`external-secrets`; ESO only reads namespaced `SecretStore`s, never cluster-wide stores, and never
+writes back (PushSecret is off). OpenBao starts sealed after every restart of its pod. After the first
+sync, and after each restart, run (human-run, idempotent, uses the admin kubeconfig):
+
+```bash
+./scripts/openbao-init.sh
+```
+
+The first run initialises OpenBao and writes the unseal key and root token to
+`~/.ngx-platform/openbao-init.json` (mode 600): back that file up, there is no other copy and a lost
+key means the stored secrets are gone. Later runs only unseal and re-apply the config: KV v2 at `kv/`
+and, per app namespace, a read-only policy on `kv/<namespace>/*` bound to the ServiceAccount
+`openbao-reader` of that namespace. The audit log goes to the pod's stdout (declared in the server
+config), so Loki keeps it. Shortcuts: one key share (no Shamir quorum); the root token is kept, not
+revoked; plain HTTP inside the cluster (NetworkPolicy allows only `external-secrets` and `openbao`).
+
 ## Repository layout
 
 ```

@@ -1,5 +1,6 @@
 # RBAC for the agent that reads the cluster (agent-ro). Plain manifests, no chart.
-# Dedicated AppProject: this app may only create the agent's Namespace/ClusterRole/ClusterRoleBinding.
+# Also OpenBao's system:auth-delegator binding (apps/platform-rbac/openbao-auth-delegator.yaml).
+# Dedicated AppProject: this app may only create Namespace, ClusterRole, ClusterRoleBinding and ServiceAccount.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
