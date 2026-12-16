@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Dung cluster local tu so 0: k3d + registry, ArgoCD, credential repo, secret cua shop,
-# Application goc. Chay lai nhieu lan van an toan (buoc nao co roi thi bo qua).
+# Build the local cluster from scratch: k3d + registry, ArgoCD, repo credential, shop secrets,
+# root Application. Safe to rerun (steps already done are skipped).
 #
-# NGUOI chay script nay, khong phai agent: no ghi thang vao cluster (hook guard.mjs
-# chan cac lenh nay trong session agent). Sau bootstrap, moi thay doi di qua Git.
+# A HUMAN runs this script, not the agent: it writes straight to the cluster (the guard.mjs hook
+# blocks these commands in an agent session). After bootstrap, every change goes through Git.
 #
-#   GEMINI_API_KEY=... ./scripts/bootstrap.sh     # key Gemini tuy chon (AI tat neu thieu)
+#   GEMINI_API_KEY=... ./scripts/bootstrap.sh     # optional Gemini key (AI is off without it)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="nguyenxduc/ngx-platform"
-# Khoa deploy nam NGOAI repo, khong bao gio commit.
+# The deploy key lives OUTSIDE the repo, never committed.
 KEY_DIR="${NGX_KEY_DIR:-$HOME/.ngx-platform}"
 KEY="$KEY_DIR/argocd_deploy_key"
 
-need() { command -v "$1" >/dev/null || { echo "thieu lenh: $1" >&2; exit 1; }; }
+need() { command -v "$1" >/dev/null || { echo "missing command: $1" >&2; exit 1; }; }
 for c in docker k3d kubectl gh ssh-keygen openssl; do need "$c"; done
 
 echo "==> cluster"
@@ -24,20 +24,20 @@ fi
 kubectl config use-context k3d-ngx >/dev/null
 
 echo "==> ArgoCD"
-# Server-side: CRD cua ArgoCD qua lon cho client-side apply.
+# Server-side: the ArgoCD CRDs are too large for client-side apply.
 kubectl apply --server-side --force-conflicts -k "$ROOT/bootstrap/argocd" >/dev/null
 kubectl -n argocd rollout status deploy/argocd-server --timeout=300s
 kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=300s
 
-echo "==> credential repo (deploy key chi doc)"
+echo "==> repo credential (read-only deploy key)"
 if ! kubectl -n argocd get secret repo-ngx-platform >/dev/null 2>&1; then
   mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
   [ -f "$KEY" ] || ssh-keygen -t ed25519 -N "" -C "argocd-k3d-ngx" -f "$KEY" >/dev/null
-  # Mac dinh gh tao deploy key read-only. Chi bo qua loi "da ton tai".
+  # gh creates a read-only deploy key by default. Only ignore the "already exists" error.
   if ! out="$(gh repo deploy-key add "$KEY.pub" --repo "$REPO" --title "argocd-k3d-ngx" 2>&1)"; then
     echo "$out" | grep -qi "already" || { echo "$out" >&2; exit 1; }
   fi
-  # Tao + gan nhan trong mot lan apply: bi ngat giua chung thi lan sau van tao lai du.
+  # Create + label in one apply: if it is interrupted midway, the next run still creates it in full.
   kubectl -n argocd create secret generic repo-ngx-platform --dry-run=client -o yaml \
     --from-literal=type=git \
     --from-literal=url="git@github.com:$REPO.git" \
@@ -46,15 +46,15 @@ if ! kubectl -n argocd get secret repo-ngx-platform >/dev/null 2>&1; then
     kubectl apply -f -
 fi
 
-echo "==> secret cua shop (sinh ngau nhien, khong nam trong Git)"
+echo "==> shop secrets (random, not in Git)"
 kubectl get ns shop >/dev/null 2>&1 || kubectl create ns shop
-# Luu ban goc o $KEY_DIR (0600): POSTGRES_PASSWORD chi co hieu luc luc initdb, nen
-# neu Secret bi xoa ma PVC con, phai tao lai DUNG mat khau cu. Doc tu file, khong
-# dua secret vao tham so lenh (process khac doc duoc).
+# Keep the original in $KEY_DIR (0600): POSTGRES_PASSWORD only takes effect at initdb, so
+# if the Secret is deleted but the PVC remains, it must be recreated with the SAME old password. Read
+# from a file, never pass secrets as command arguments (other processes can read them).
 ENV_FILE="$KEY_DIR/shop-secrets.env"
 if [ ! -f "$ENV_FILE" ]; then
   if kubectl -n shop get pvc data-postgres-0 >/dev/null 2>&1; then
-    echo "PVC postgres con ma khong co $ENV_FILE: khong sinh mat khau moi (se lech voi DB). Khoi phuc file roi chay lai." >&2
+    echo "The postgres PVC exists but $ENV_FILE is missing: not generating a new password (it would not match the DB). Restore the file and rerun." >&2
     exit 1
   fi
   mkdir -p "$KEY_DIR" && chmod 700 "$KEY_DIR"
@@ -67,7 +67,7 @@ GEMINI_API_KEY=${GEMINI_API_KEY:-}
 ENV
   )
 fi
-# Role DB rieng cho api/worker (shop_app, chi DML, Job migrate tao): file tu ban cu thi bo sung.
+# Separate DB role for api/worker (shop_app, DML only, created by the migrate Job): add it to files from older versions.
 if ! grep -q '^APP_DB_PASSWORD=' "$ENV_FILE"; then
   APP_PASS="$(openssl rand -hex 24)"
   printf 'APP_DB_PASSWORD=%s\nAPP_DATABASE_URL=postgresql://shop_app:%s@postgres:5432/ecommerce?schema=public\n' \
@@ -76,17 +76,17 @@ fi
 if ! kubectl -n shop get secret shop-secrets >/dev/null 2>&1; then
   kubectl -n shop create secret generic shop-secrets --from-env-file="$ENV_FILE"
 elif [ -z "$(kubectl -n shop get secret shop-secrets -o jsonpath='{.data.APP_DB_PASSWORD}')" ]; then
-  # Secret co tu truoc: chi them 2 key APP_*, khong dung toi key khac (GEMINI_API_KEY co the da
-  # sua tay). Patch qua file 0600, khong dua secret vao tham so lenh.
+  # The Secret already exists: only add the 2 APP_* keys, do not touch other keys (GEMINI_API_KEY may have been
+  # edited by hand). Patch through a 0600 file, never pass secrets as command arguments.
   PATCH="$(mktemp)"
   trap 'rm -f "$PATCH"' EXIT
   printf '{"stringData":{"APP_DB_PASSWORD":"%s","APP_DATABASE_URL":"%s"}}\n' \
     "$(sed -n 's/^APP_DB_PASSWORD=//p' "$ENV_FILE")" "$(sed -n 's/^APP_DATABASE_URL=//p' "$ENV_FILE")" > "$PATCH"
   kubectl -n shop patch secret shop-secrets --type merge --patch-file "$PATCH" >/dev/null
-  echo "Da them APP_DB_PASSWORD, APP_DATABASE_URL vao shop-secrets"
+  echo "Added APP_DB_PASSWORD, APP_DATABASE_URL to shop-secrets"
 fi
 
-echo "==> admin Grafana (mat khau ngau nhien, khong nam trong Git)"
+echo "==> Grafana admin (random password, not in Git)"
 kubectl get ns monitoring >/dev/null 2>&1 || kubectl create ns monitoring
 GRAFANA_ENV="$KEY_DIR/grafana-admin.env"
 if [ ! -f "$GRAFANA_ENV" ]; then
@@ -97,15 +97,15 @@ if ! kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1; then
   kubectl -n monitoring create secret generic grafana-admin --from-env-file="$GRAFANA_ENV"
 fi
 
-echo "==> Application goc"
+echo "==> root Application"
 kubectl apply -f "$ROOT/bootstrap/root.yaml"
 
 cat <<MSG
 
-Xong. ArgoCD sync tu GitHub ($REPO, nhanh main).
+Done. ArgoCD syncs from GitHub ($REPO, branch main).
   Shop:   http://shop.localhost:8080
   ArgoCD:  http://argocd.localhost:8080  (user admin)
-  Grafana: http://grafana.localhost:8080 (user admin, mat khau trong $GRAFANA_ENV)
-  Mat khau ArgoCD: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
-Image local: docker push localhost:5001/<ten>:<tag>, pod keo registry.localhost:5001/<ten>:<tag>.
+  Grafana: http://grafana.localhost:8080 (user admin, password in $GRAFANA_ENV)
+  ArgoCD password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+Local images: docker push localhost:5001/<name>:<tag>, pods pull registry.localhost:5001/<name>:<tag>.
 MSG
