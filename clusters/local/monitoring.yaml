@@ -27,11 +27,20 @@ spec:
             existingSecret: grafana-admin
             userKey: admin-user
             passwordKey: admin-password
+          # HTTPS only (Traefik websecure, host port 8443), certificate from the local CA (apps/tls).
           ingress:
             enabled: true
             ingressClassName: traefik
+            annotations:
+              cert-manager.io/cluster-issuer: local-ca
+              traefik.ingress.kubernetes.io/router.entrypoints: websecure
+              traefik.ingress.kubernetes.io/router.tls: "true"
             hosts:
               - grafana.localhost
+            tls:
+              - hosts:
+                  - grafana.localhost
+                secretName: grafana-tls
           sidecar:
             dashboards:
               enabled: true

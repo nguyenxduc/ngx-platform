@@ -1,0 +1,47 @@
+# Local CA and the ClusterIssuer the ingresses use (apps/tls). It may sync before cert-manager's CRDs
+# are ready: skip dry-run and retry until cert-manager is up.
+# Dedicated AppProject: this path may only hold issuers and the CA Certificate.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tls
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: cert-manager
+  clusterResourceWhitelist:
+    - group: cert-manager.io
+      kind: ClusterIssuer
+  namespaceResourceWhitelist:
+    - group: cert-manager.io
+      kind: Certificate
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tls
+  namespace: argocd
+spec:
+  project: tls
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,50 @@
+# Local CA chain: a self-signed issuer signs the CA once, then ClusterIssuer local-ca signs the
+# certificates of every ingress (annotation cert-manager.io/cluster-issuer: local-ca).
+# The CA key is generated in the cluster (Secret cert-manager/local-ca) and never leaves it.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: local-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: ngx-platform local CA
+  secretName: local-ca
+  # Renewing the CA breaks every browser that trusts the old one: keep it long-lived.
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  # If a browser trusts this CA, a leaked key must not reach beyond local HTTPS: the serverAuth EKU rules out
+  # code signing and S/MIME; the name constraints limit DNS names to *.localhost and IPs to loopback.
+  usages:
+    - cert sign
+    - crl sign
+    - server auth
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains:
+        - localhost
+      ipRanges:
+        - 127.0.0.0/8
+        - "::1/128"
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: local-ca
+spec:
+  ca:
+    secretName: local-ca
