@@ -15,7 +15,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
-  replicas: 1
+  # web is stateless (static SPA), so it can run 2 replicas. api and worker stay at 1: api keeps Socket.IO rooms
+  # and rate-limit counters in memory, and the worker's scheduler would run each job twice (README, Reliability).
+  replicas: 2
   # Old ReplicaSets keep old image refs; Kyverno keeps reporting them (default limit 10). 3 is enough to roll back.
   revisionHistoryLimit: 3
   selector:
@@ -26,6 +28,14 @@ spec:
       labels:
         app: web
     spec:
+      # One replica per node when possible; ScheduleAnyway so a single-node cluster still runs both.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: web
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
@@ -41,6 +51,12 @@ spec:
               path: /
               port: 8080
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 20
+            failureThreshold: 3
           resources:
             requests:
               cpu: 20m
@@ -58,3 +74,16 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+---
+# A node drain (k3s upgrade, node restart) evicts one web pod at a time, so the shop stays up.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+spec:
+  minAvailable: 1
+  # A crashlooping pod never blocks a drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: web
