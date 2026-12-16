@@ -6,6 +6,7 @@ labels:
       app.kubernetes.io/part-of: shop
 resources:
   - namespace.yaml
+  - quota.yaml
   - networkpolicy.yaml
   - postgres.yaml
   - pg-backup.yaml

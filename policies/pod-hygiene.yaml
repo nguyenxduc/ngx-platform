@@ -25,3 +25,8 @@ spec:
           has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
           has(c.resources.limits) && 'memory' in c.resources.limits)
       message: "Containers must set cpu/memory requests and a memory limit."
+    # PSA restricted does not require it: a writable root filesystem lets an attacker drop tools into the image.
+    - expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+          c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true)
+      message: "Containers must set securityContext.readOnlyRootFilesystem: true (mount an emptyDir for writable paths)."

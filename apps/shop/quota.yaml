@@ -1,0 +1,31 @@
+# Namespace budget. Steady state (api, worker, postgres, 2x web) requests ~0.3 CPU / 0.8Gi and limits ~3Gi memory.
+# Worst case seen in the manifests (a rolling update with one surge pod per Deployment, the migrate/seed/smoke
+# hooks, the backup CronJob and a manual backup/restore/pull at once) is ~0.8 CPU / 1.9Gi / 8.1Gi limits.
+# No limits.cpu: the workloads set no CPU limits on purpose.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shop
+spec:
+  hard:
+    requests.cpu: "1"
+    requests.memory: 3Gi
+    limits.memory: 10Gi
+    pods: "20"
+    persistentvolumeclaims: "4"
+    requests.storage: 10Gi
+    # Traffic enters through the Traefik ingress only.
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# PVC ceiling only. No Container item: the API server copies a Container max into default/defaultRequest, which
+# would inject CPU limits into every pod and fill in a missing memory limit before Kyverno pod-hygiene sees it.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: shop
+spec:
+  limits:
+    - type: PersistentVolumeClaim
+      max:
+        storage: 5Gi
