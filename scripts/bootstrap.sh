@@ -103,9 +103,10 @@ kubectl apply -f "$ROOT/bootstrap/root.yaml"
 cat <<MSG
 
 Done. ArgoCD syncs from GitHub ($REPO, branch main).
-  Shop:   http://shop.localhost:8080
-  ArgoCD:  http://argocd.localhost:8080  (user admin)
-  Grafana: http://grafana.localhost:8080 (user admin, password in $GRAFANA_ENV)
+  Shop:    https://shop.localhost:8443
+  ArgoCD:  https://argocd.localhost:8443  (user admin)
+  Grafana: https://grafana.localhost:8443 (user admin, password in $GRAFANA_ENV)
+  TLS: certificates come from the cluster's local CA; the browser warns until you trust it (README, section TLS).
   ArgoCD password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 Local images: docker push localhost:5001/<name>:<tag>, pods pull registry.localhost:5001/<name>:<tag>.
 MSG

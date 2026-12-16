@@ -1,10 +1,19 @@
 # Single origin: SPA at /, API and Socket.IO go to api. The frontend is built with VITE_API_BASE_URL=/api.
+# HTTPS only (Traefik websecure, host port 8443); cert-manager issues shop-tls from the local CA (apps/tls).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: shop
+  annotations:
+    cert-manager.io/cluster-issuer: local-ca
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - shop.localhost
+      secretName: shop-tls
   rules:
     - host: shop.localhost
       http:

@@ -1,4 +1,5 @@
-# Local cluster: 1 server + 1 agent; Traefik (k3s default) takes ingress on host port 8080.
+# Local cluster: 1 server + 1 agent; Traefik (k3s default) takes ingress on host port 8443 (HTTPS; 8080 is plain
+# HTTP and every ingress is HTTPS-only). Existing cluster: k3d cluster edit ngx --port-add 127.0.0.1:8443:443@loadbalancer
 # Local registry: the host pushes to localhost:5001, pods pull from registry.localhost:5001 (mirror in the k3s registries.yaml).
 apiVersion: k3d.io/v1alpha5
 kind: Simple
@@ -13,6 +14,9 @@ agents: 1
 ports:
   # localhost only: 0.0.0.0 would expose shop/Grafana/ArgoCD to the LAN (routed by Host header). A change applies only to a recreated cluster.
   - port: 127.0.0.1:8080:80
+    nodeFilters:
+      - loadbalancer
+  - port: 127.0.0.1:8443:443
     nodeFilters:
       - loadbalancer
 registries:

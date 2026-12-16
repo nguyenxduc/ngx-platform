@@ -1,9 +1,19 @@
+# HTTPS only (Traefik websecure, host port 8443). TLS ends at Traefik; argocd-server serves HTTP behind it.
+# Until cert-manager is up (first bootstrap), Traefik serves its default self-signed certificate.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: argocd-server
+  annotations:
+    cert-manager.io/cluster-issuer: local-ca
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - argocd.localhost
+      secretName: argocd-server-tls
   rules:
     - host: argocd.localhost
       http:

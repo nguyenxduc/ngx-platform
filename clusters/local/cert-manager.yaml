@@ -1,0 +1,88 @@
+# cert-manager: issues the TLS certificates for the ingresses from the local CA in apps/tls. Chart version is pinned.
+# Dedicated AppProject: the chart may only create the kinds it renders today, in its own namespace. A chart bump
+# that adds new kinds or writes to another namespace fails to sync instead of being applied silently.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cert-manager
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://charts.jetstack.io
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: cert-manager
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: apps
+      kind: Deployment
+    - group: batch
+      kind: Job
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+spec:
+  project: cert-manager
+  source:
+    repoURL: https://charts.jetstack.io
+    chart: cert-manager
+    targetRevision: v1.21.3
+    helm:
+      valuesObject:
+        crds:
+          enabled: true
+          # Keep the CRDs (and every Certificate) if this Application is deleted.
+          keep: true
+        global:
+          # Default is kube-system: keep the leader-election Role in cert-manager's own namespace.
+          leaderElection:
+            namespace: cert-manager
+          rbac:
+            # Do not add cert-manager rights to the built-in admin/edit/view roles: a namespace editor could
+            # otherwise request local-ca certificates for any *.localhost host (argocd.localhost included).
+            aggregateClusterRoles: false
+        prometheus:
+          servicemonitor:
+            enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        # The chart's pods are restricted-compliant (non-root, seccomp RuntimeDefault, drop ALL).
+        pod-security.kubernetes.io/enforce: restricted
+    syncOptions:
+      - CreateNamespace=true
+      # cert-manager's CRDs are too large for client-side apply.
+      - ServerSideApply=true

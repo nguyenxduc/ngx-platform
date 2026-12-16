@@ -43,7 +43,7 @@ flowchart LR
     backup["pg-backup<br/>CronJob"]
   end
   shopApp --> shop
-  browser(["browser<br/>shop.localhost:8080"]) --> traefik["Traefik"] -->|/| web
+  browser(["browser<br/>https://shop.localhost:8443"]) --> traefik["Traefik<br/>TLS: cert-manager, local CA"] -->|/| web
   traefik -->|/api, /socket.io| api
 ```
 
@@ -81,6 +81,7 @@ flowchart LR
 | Namespace budget | CPU/memory/pod/PVC/storage caps for `shop`, no LoadBalancer or NodePort Services, per-PVC size ceiling | ResourceQuota + LimitRange ([quota.yaml](apps/shop/quota.yaml)) | `kubectl get resourcequota -n shop`; kube-prometheus-stack alerts `KubeQuotaAlmostFull`/`KubeQuotaExceeded` |
 | Network | Default-deny ingress and egress; explicit allow list; internet egress only for api/worker, excluding private, CGNAT and link-local ranges | [networkpolicy.yaml](apps/shop/networkpolicy.yaml) | [netpol-manifest.test.mjs](tests/netpol-manifest.test.mjs) fails if a workload has no rule |
 | Database | App connects as a DML-only role (`shop_app`): no DDL, no `COPY ... PROGRAM`, 50 connection cap; password sent as a SCRAM verifier | [migrate.sh](apps/shop/migrate.sh) | hook logs in as `shop_app` before the app rolls out; alert `ShopDeployHookFailed` |
+| Transport | Every ingress (shop, Grafana, ArgoCD) is HTTPS-only; certificates from a local CA whose name constraints only allow `*.localhost` | cert-manager + ClusterIssuer `local-ca` ([apps/tls](apps/tls/issuers.yaml)); Traefik `websecure` entrypoint only | [tls-manifest.test.mjs](tests/tls-manifest.test.mjs) fails if an Ingress has no TLS; `kubectl get certificate -A` |
 | Secrets | Generated at bootstrap, never in Git; alert email credentials kept outside the repo | [bootstrap.sh](scripts/bootstrap.sh) | CI job *Secret scan* (gitleaks) |
 | Change path | PR + 4 required CI checks on `main`, enforced for admins; promotion goes through the same gate | GitHub branch protection | merged PR history; `gh api repos/nguyenxduc/ngx-platform/branches/main/protection` |
 | AI agent | Command guard, read-only RBAC, least-privilege PAT, security review before commit, session identity check | [.claude/](.claude/), see below | [guard.test.mjs](tests/guard.test.mjs), [session-check.test.mjs](tests/session-check.test.mjs) |
@@ -215,9 +216,28 @@ Code session in this directory and check for `[apply-gate] OK`. Do not grant the
 
 | Service | URL | Login |
 |---|---|---|
-| Shop | http://shop.localhost:8080 | `admin@example.com` / `password123` |
-| Grafana | http://grafana.localhost:8080 | `admin`, password in `~/.ngx-platform/grafana-admin.env` |
-| ArgoCD | http://argocd.localhost:8080 | `admin`, password in Secret `argocd/argocd-initial-admin-secret` |
+| Shop | https://shop.localhost:8443 | `admin@example.com` / `password123` |
+| Grafana | https://grafana.localhost:8443 | `admin`, password in `~/.ngx-platform/grafana-admin.env` |
+| ArgoCD | https://argocd.localhost:8443 | `admin`, password in Secret `argocd/argocd-initial-admin-secret` |
+
+### TLS
+
+cert-manager signs every ingress certificate with a CA generated inside the cluster
+([apps/tls](apps/tls/issuers.yaml)); its key never leaves the cluster. Plain HTTP on 8080 no longer
+serves these hosts. A cluster created before TLS needs the port once (human-run, it restarts the k3d
+load balancer): `k3d cluster edit ngx --port-add 127.0.0.1:8443:443@loadbalancer`.
+
+The browser warns until you trust the CA. To trust it (optional, Windows, current user only):
+
+```powershell
+kubectl -n cert-manager get secret local-ca -o jsonpath='{.data.ca\.crt}' | % { [IO.File]::WriteAllBytes("$HOME\ngx-local-ca.crt", [Convert]::FromBase64String($_)) }
+Import-Certificate -FilePath $HOME\ngx-local-ca.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+The CA is limited to server certificates (serverAuth EKU, so no code signing or email) and carries
+critical name constraints (DNS `localhost`, IPs `127.0.0.0/8` and `::1`), so even a trusted CA cannot
+sign for other sites; anyone with cluster admin can still read its key and sign `*.localhost` names.
+Remove it with `certmgr.msc` (Trusted Root Certification Authorities) when you delete the cluster.
 
 ## Repository layout
 
