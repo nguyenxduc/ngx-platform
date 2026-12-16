@@ -13,7 +13,7 @@ const RULES = [
   { re: /\bhelm\b[^\n]*\s(install|upgrade|uninstall|delete|rollback)\b/, why: "Direct helm writes are forbidden. Releases are managed by ArgoCD." },
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform state writes are forbidden. Plan only; a human runs apply." },
   { re: /\bargocd\b[^\n]*\sapp\s+(delete|sync|set|rollback|patch)\b/, why: "argocd write operations are forbidden. Change things through Git, not the CLI." },
-  { re: /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull|alert-email)\.sh\b/i, why: "This script uses the admin kubeconfig; a human runs it, not the agent." },
+  { re: /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull|alert-email|openbao-init)\.sh\b/i, why: "This script uses the admin kubeconfig; a human runs it, not the agent." },
   // shortcut: checks each command segment on its own, so `cd ~/.ngx-platform && cat x.env` slips through; the real block is the deny
   // Read(~/.ngx-platform/**) in settings.json and the agent-ro RBAC (no Secret reads).
   { re: /\.ngx-platform\b[\s\S]*\.env\b|\.env\b[\s\S]*\.ngx-platform\b/i, why: "The .env files in ~/.ngx-platform hold passwords (DB, SMTP, Grafana): the agent does not read them." },

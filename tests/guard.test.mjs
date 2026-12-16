@@ -46,6 +46,7 @@ const blocked = [
   "echo restore | ./scripts/pg-restore.sh ecommerce-20261201T193000Z.dump",
   "./scripts/pg-backup-pull.sh ~/ngx-backups",
   "./scripts/alert-email.sh --test",
+  "bash scripts/openbao-init.sh",
   "cat ~/.ngx-platform/alertmanager-email.env",
   "node scripts/alertmanager-config.mjs $HOME/.ngx-platform/alertmanager-email.env",
   "bash scripts/PG-RESTORE.SH x", // NTFS is case-insensitive
