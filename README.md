@@ -153,6 +153,12 @@ flowchart TB
 
 ## Reliability
 
+- Replicas: `web` (static SPA) runs 2 pods spread across nodes, with a PodDisruptionBudget so a drain keeps
+  one up. `api` and `worker` stay at 1 on purpose, pinned by
+  [ha-manifest.test.mjs](tests/ha-manifest.test.mjs): `api` keeps Socket.IO rooms and rate-limit counters in
+  memory (a second pod would miss chat events and double the limits), and the worker's scheduler has no lock
+  (each job would run twice). Scaling them needs app changes first: a Socket.IO adapter, a shared
+  rate-limit store and a scheduler lock (for example Postgres advisory locks).
 - Sync waves: postgres → `migrate` hook (with a login self-check) → api/worker → `smoke` PostSync hook
   calling web and API; a failed hook fails the sync and raises `ShopDeployHookFailed`.
 - Nightly `pg_dump` to a PVC (7 kept); [pg-backup-pull.sh](scripts/pg-backup-pull.sh) copies new dumps
