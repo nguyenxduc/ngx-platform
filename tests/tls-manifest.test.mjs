@@ -38,6 +38,16 @@ test("the shop's public URLs use https", () => {
   for (const line of urls) assert.match(line, /=https:\/\/[^,]+(,https:\/\/[^,]+)*$/, line);
 });
 
+// agent-ro can read Certificates and its reports go to public issues: a keystore password must come from a Secret.
+test("no Certificate sets an inline keystore password", () => {
+  for (const f of tracked) {
+    for (const doc of read(f).split(/^---$/m)) {
+      if (!/^kind: Certificate$/m.test(doc) || !/\bkeystores:/.test(doc)) continue;
+      assert.doesNotMatch(doc, /^\s+password:/m, `${f}: use passwordSecretRef, not password`);
+    }
+  }
+});
+
 test("the local CA is name-constrained to localhost", () => {
   assert.match(read("apps/tls/issuers.yaml"), /nameConstraints:\n\s+critical: true\n\s+permitted:\n\s+dnsDomains:\n\s+- localhost\n/);
 });
