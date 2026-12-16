@@ -48,6 +48,12 @@ rules:
   - apiGroups: [monitoring.coreos.com]
     resources: [servicemonitors, podmonitors, prometheusrules, prometheuses, alertmanagers]
     verbs: [get, list, watch]
+  # Certificate status and expiry. These objects only name their Secret; the keys stay unreadable (no secrets rule).
+  # CertificateRequests hold the CSR and the signed certificate, both public. Exception: a Certificate keystore can
+  # carry a literal password; tests/tls-manifest.test.mjs requires passwordSecretRef instead.
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, certificaterequests, issuers, clusterissuers]
+    verbs: [get, list, watch]
   # Read firing alerts/silences through the API server proxy. GET only: no POST, so no creating or expiring
   # silences. Query /api/v2/alerts and /api/v2/silences only: /api/v2/status shows the alert email addresses
   # in plain text, never paste it into issues, PRs or memory. shortcut: a ClusterRole name match applies in every namespace (only monitoring has this service);
