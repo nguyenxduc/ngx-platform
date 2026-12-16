@@ -225,7 +225,11 @@ Code session in this directory and check for `[apply-gate] OK`. Do not grant the
 cert-manager signs every ingress certificate with a CA generated inside the cluster
 ([apps/tls](apps/tls/issuers.yaml)); its key never leaves the cluster. Plain HTTP on 8080 no longer
 serves these hosts. A cluster created before TLS needs the port once (human-run, it restarts the k3d
-load balancer): `k3d cluster edit ngx --port-add 127.0.0.1:8443:443@loadbalancer`.
+load balancer): `k3d cluster edit ngx --port-add 127.0.0.1:8443:443@loadbalancer`. That edit rebinds the
+existing ports on `0.0.0.0` (LAN-reachable); bind 8080 back to localhost with
+`k3d cluster edit ngx --port-delete 8080:80@loadbalancer` then
+`k3d cluster edit ngx --port-add 127.0.0.1:8080:80@loadbalancer`, and check with
+`docker ps --filter name=k3d-ngx-serverlb` that every port shows `127.0.0.1`.
 
 The browser warns until you trust the CA. To trust it (optional, Windows, current user only):
 
