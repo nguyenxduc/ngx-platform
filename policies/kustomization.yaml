@@ -5,3 +5,4 @@ resources:
   - restrict-registries.yaml
   - pod-hygiene.yaml
   - restrict-secretstores.yaml
+  - restrict-trivy-jobs.yaml

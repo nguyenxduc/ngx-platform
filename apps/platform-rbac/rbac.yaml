@@ -69,6 +69,12 @@ rules:
   - apiGroups: [barmancloud.cnpg.io]
     resources: [objectstores]
     verbs: [get, list, watch]
+  # trivy-operator results: CVEs per image and risky workload config. Not exposedsecretreports (they quote the secret
+  # found), sbomreports, or the RBAC assessment reports (a map of which roles can read Secrets or escalate; agent-ro
+  # reads no RBAC objects). The exposed-secret scanner is off anyway (clusters/local/trivy-operator.yaml).
+  - apiGroups: [aquasecurity.github.io]
+    resources: [vulnerabilityreports, clustervulnerabilityreports, configauditreports, clusterconfigauditreports]
+    verbs: [get, list, watch]
   # Read firing alerts/silences through the API server proxy. GET only: no POST, so no creating or expiring
   # silences. Query /api/v2/alerts and /api/v2/silences only: /api/v2/status shows the alert email addresses
   # in plain text, never paste it into issues, PRs or memory. shortcut: a ClusterRole name match applies in every namespace (only monitoring has this service);
