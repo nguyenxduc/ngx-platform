@@ -54,6 +54,8 @@ spec:
                 secretKeyRef: { name: shop-secrets, key: APP_DATABASE_URL }
             - name: POSTGRES_PASSWORD
               value: ""
+            - name: OTEL_SERVICE_NAME
+              value: shop-api
           readinessProbe:
             httpGet:
               path: /readyz

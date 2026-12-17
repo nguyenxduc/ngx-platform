@@ -40,6 +40,8 @@ spec:
                 secretKeyRef: { name: shop-secrets, key: APP_DATABASE_URL }
             - name: POSTGRES_PASSWORD
               value: ""
+            - name: OTEL_SERVICE_NAME
+              value: shop-worker
           resources:
             requests:
               cpu: 50m

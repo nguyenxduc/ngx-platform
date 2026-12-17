@@ -173,6 +173,25 @@ spec:
       ports:
         - port: 8333
 ---
+# Traces: api and worker send OTLP/HTTP to Alloy (clusters/local/alloy.yaml), which forwards to Tempo.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otlp-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [api, worker] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: alloy }
+      ports:
+        - port: 4318
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
