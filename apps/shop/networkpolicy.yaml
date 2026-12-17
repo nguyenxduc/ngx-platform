@@ -131,6 +131,48 @@ spec:
               - 224.0.0.0/4
               - 240.0.0.0/4
 ---
+# CloudNativePG cluster shop-db (instance and job pods carry cnpg.io/cluster). The operator polls the
+# instance manager on 8000. Nothing connects on 5432 yet: the app moves over in the cutover.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop-db-ingress
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: shop-db }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - port: 8000
+---
+# The instance manager and the backup sidecar call the Kubernetes API; WAL and base backups go to SeaweedFS.
+# shortcut: the API server is reached at the k3d node address (Docker network inside 172.16.0.0/12) on 6443;
+# narrow the CIDR to the node IPs on a cluster with fixed addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop-db-egress
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: shop-db }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 172.16.0.0/12
+      ports:
+        - port: 6443
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: objstore }
+          podSelector:
+            matchLabels: { app: seaweedfs }
+      ports:
+        - port: 8333
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

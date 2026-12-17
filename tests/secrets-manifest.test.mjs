@@ -41,7 +41,11 @@ test("ESO cannot mint tokens for arbitrary ServiceAccounts", () => {
 
 // Each namespace's SecretStore must match what Kyverno restrict-secretstores admits, and its ESO token Role must
 // name openbao-reader only. Orphan/Retain: the Secret must outlive its ExternalSecret.
-for (const [ns, file] of [["shop", "apps/shop/openbao.yaml"], ["monitoring", "apps/monitoring-secrets/openbao.yaml"]]) {
+for (const [ns, file] of [
+  ["shop", "apps/shop/openbao.yaml"],
+  ["monitoring", "apps/monitoring-secrets/openbao.yaml"],
+  ["objstore", "apps/objstore/openbao.yaml"],
+]) {
   test(`${ns}: SecretStore pinned to OpenBao role ${ns}, ExternalSecrets keep their Secret`, () => {
     const doc = read(file);
     assert.match(doc, /server: http:\/\/openbao\.openbao\.svc:8200\n/);

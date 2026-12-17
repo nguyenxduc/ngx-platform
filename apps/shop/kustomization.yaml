@@ -10,6 +10,7 @@ resources:
   - openbao.yaml
   - networkpolicy.yaml
   - postgres.yaml
+  - cnpg.yaml
   - pg-backup.yaml
   - migrate-job.yaml
   - seed-job.yaml

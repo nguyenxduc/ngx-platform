@@ -1,0 +1,135 @@
+# CloudNativePG operator and its Barman Cloud backup plugin (both in cnpg-system; the plugin must live in the
+# operator's namespace). The shop database cluster itself is in apps/shop/cnpg.yaml; backups go to SeaweedFS
+# (clusters/local/objstore.yaml). Chart versions are pinned.
+# Dedicated AppProject: the charts may only create the kinds they render today, in cnpg-system.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cnpg
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://cloudnative-pg.github.io/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: cnpg-system
+    # The operator's Role/RoleBinding in the one namespace it watches.
+    - server: https://kubernetes.default.svc
+      namespace: shop
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: apps
+      kind: Deployment
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    # The plugin's gRPC TLS: a self-signed Issuer and two Certificates (cert-manager fills the Secrets).
+    - group: cert-manager.io
+      kind: Issuer
+    - group: cert-manager.io
+      kind: Certificate
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg
+  namespace: argocd
+spec:
+  project: cnpg
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    targetRevision: 0.30.0
+    helm:
+      valuesObject:
+        # Digest-pinned: this image also runs inside the shop-db pod (bootstrap-controller init container).
+        image:
+          tag: 1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e
+        # Watch shop only: the operator's pods/exec, secrets and RBAC rights become a Role in shop instead of
+        # a ClusterRole over every namespace, and its webhooks only see shop.
+        config:
+          clusterWide: false
+          data:
+            WATCH_NAMESPACE: shop
+        resources:
+          requests:
+            cpu: 20m
+            memory: 96Mi
+          limits:
+            memory: 384Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    syncOptions:
+      - CreateNamespace=true
+      # The CRDs are too large for client-side apply. Server-side apply also leaves the webhook caBundle, which
+      # the operator fills in, to its own field manager instead of showing it as drift.
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg-barman-cloud
+  namespace: argocd
+spec:
+  project: cnpg
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: plugin-barman-cloud
+    targetRevision: 0.9.0
+    helm:
+      valuesObject:
+        # Digest-pinned; the sidecar runs inside the shop-db pod and holds the S3 keys.
+        image:
+          tag: v0.16.0@sha256:6404a416718bd7aad943c67a25a7bb20d0558b43edfeab0bf167f013ca435882
+        sidecarImage:
+          tag: v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0
+        # shortcut: the chart binds the plugin to a ClusterRole that can read Secrets in every namespace and has
+        # no namespaced mode; render it and bind per namespace if more teams share the cluster.
+        resources:
+          requests:
+            cpu: 10m
+            memory: 48Mi
+          limits:
+            memory: 256Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -1,0 +1,68 @@
+# The SeaweedFS S3 identity file (key s3.json) comes from OpenBao, path kv/objstore/s3, written once with fresh
+# random keys by scripts/openbao-init.sh (the same keys go to kv/shop/backup-s3 for the shop database).
+# ESO logs in as ServiceAccount openbao-reader (OpenBao role "objstore", reads kv/objstore/* only).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-reader
+automountServiceAccountToken: false
+---
+# ESO may mint tokens for openbao-reader only (its chart-wide serviceaccounts/token permission is off).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-openbao-reader-token
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [openbao-reader]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-openbao-reader-token
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-openbao-reader-token
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets
+    namespace: external-secrets
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+spec:
+  provider:
+    vault:
+      server: http://openbao.openbao.svc:8200
+      path: kv
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: objstore
+          serviceAccountRef:
+            name: openbao-reader
+            audiences: [openbao]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: seaweedfs-s3
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: seaweedfs-s3
+    # Orphan + Retain: the storage must keep its keys while OpenBao is sealed or this object is removed.
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: objstore/s3
