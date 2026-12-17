@@ -18,6 +18,11 @@ test("ClusterRole agent-ro has no wildcard, secret or exec", () => {
   assert.doesNotMatch(rbac, /(?<![\w-])secrets?(?![\w-])/, "agent-ro must have no permission on secrets");
   assert.doesNotMatch(rbac, /pods\/exec/, "agent-ro must not exec");
   assert.doesNotMatch(rbac, /cluster-admin/, "must not bind cluster-admin");
+  // Only flow lists are parsed, so a block list (verbs: then "- create") must fail rather than slip past.
+  assert.doesNotMatch(rbac, /verbs:\s*\n/, "write verbs as [get, list, watch]");
+  for (const [, verbs] of rbac.matchAll(/verbs:\s*\[([^\]]*)\]/g))
+    for (const v of verbs.split(",")) assert.match(v.trim(), /^(get|list|watch)$/, `agent-ro is read-only, found verb ${v}`);
+  assert.match(rbac, /apiGroups: \[postgresql\.cnpg\.io\]/, "agent-ro reads CloudNativePG status");
 });
 
 test("every roleRef in apps/platform-rbac points to agent-ro", () => {
