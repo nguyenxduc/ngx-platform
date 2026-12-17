@@ -40,8 +40,9 @@ test("Kyverno admits only the three CNPG images in shop, not the whole org", () 
   assert.doesNotMatch(pol, /startsWith\('ghcr\.io\/cloudnative-pg\/'\)/);
 });
 
-test("the operator watches shop only, and the images running in shop-db are digest-pinned", () => {
-  assert.match(cnpgApp, /clusterWide: false\n\s+data:\n\s+WATCH_NAMESPACE: shop\n/);
+test("the operator watches shop and its own namespace only, and the images running in shop-db are digest-pinned", () => {
+  // cnpg-system is needed to discover the barman-cloud plugin Service; nothing wider.
+  assert.match(cnpgApp, /clusterWide: false\n\s+data:\n\s+WATCH_NAMESPACE: shop,cnpg-system\n/);
   assert.equal([...cnpgApp.matchAll(/tag: v?[\d.]+@sha256:[a-f0-9]{64}\n/g)].length, 3);
 });
 
