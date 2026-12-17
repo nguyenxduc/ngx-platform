@@ -4,3 +4,4 @@ resources:
   - verify-shop-images.yaml
   - restrict-registries.yaml
   - pod-hygiene.yaml
+  - restrict-secretstores.yaml

@@ -76,6 +76,11 @@ fi
 if ! kubectl -n shop get secret shop-secrets >/dev/null 2>&1; then
   kubectl -n shop create secret generic shop-secrets --from-env-file="$ENV_FILE"
 elif [ -z "$(kubectl -n shop get secret shop-secrets -o jsonpath='{.data.APP_DB_PASSWORD}')" ]; then
+  # Once ESO syncs shop-secrets from OpenBao, a key patched into the Secret is removed at the next sync.
+  if kubectl -n shop get externalsecret shop-secrets >/dev/null 2>&1; then
+    echo "shop-secrets is synced from OpenBao: add APP_DB_PASSWORD and APP_DATABASE_URL from $ENV_FILE to kv/shop/shop-secrets (README, Secrets)." >&2
+    exit 1
+  fi
   # The Secret already exists: only add the 2 APP_* keys, do not touch other keys (GEMINI_API_KEY may have been
   # edited by hand). Patch through a 0600 file, never pass secrets as command arguments.
   PATCH="$(mktemp)"
@@ -107,6 +112,7 @@ Done. ArgoCD syncs from GitHub ($REPO, branch main).
   ArgoCD:  https://argocd.localhost:8443  (user admin)
   Grafana: https://grafana.localhost:8443 (user admin, password in $GRAFANA_ENV)
   TLS: certificates come from the cluster's local CA; the browser warns until you trust it (README, section TLS).
+  Secrets: once ArgoCD has synced openbao, run ./scripts/openbao-init.sh (README, section Secrets).
   ArgoCD password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 Local images: docker push localhost:5001/<name>:<tag>, pods pull registry.localhost:5001/<name>:<tag>.
 MSG

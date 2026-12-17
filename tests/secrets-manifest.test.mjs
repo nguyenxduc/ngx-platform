@@ -35,6 +35,38 @@ test("ESO processes only namespaced stores and never writes back to OpenBao", ()
   }
 });
 
+test("ESO cannot mint tokens for arbitrary ServiceAccounts", () => {
+  assert.match(eso, /rbac:\n\s+serviceAccountTokenCreate: false\n/);
+});
+
+// Each namespace's SecretStore must match what Kyverno restrict-secretstores admits, and its ESO token Role must
+// name openbao-reader only. Orphan/Retain: the Secret must outlive its ExternalSecret.
+for (const [ns, file] of [["shop", "apps/shop/openbao.yaml"], ["monitoring", "apps/monitoring-secrets/openbao.yaml"]]) {
+  test(`${ns}: SecretStore pinned to OpenBao role ${ns}, ExternalSecrets keep their Secret`, () => {
+    const doc = read(file);
+    assert.match(doc, /server: http:\/\/openbao\.openbao\.svc:8200\n/);
+    assert.match(doc, new RegExp(`role: ${ns}\\n\\s+serviceAccountRef:\\n\\s+name: openbao-reader\\n`));
+    assert.match(doc, /resourceNames: \[openbao-reader\]/);
+    assert.doesNotMatch(doc, /kind: ClusterSecretStore/);
+    const targets = [...doc.matchAll(/target:\n([\s\S]*?)\n {2}dataFrom:/g)].map((m) => m[1]);
+    assert.ok(targets.length > 0, "needs an ExternalSecret");
+    for (const t of targets) {
+      assert.match(t, /creationPolicy: Orphan/);
+      assert.match(t, /deletionPolicy: Retain/);
+    }
+    for (const m of doc.matchAll(/extract:\n\s+key: (\S+)/g)) assert.ok(m[1].startsWith(`${ns}/`), `key ${m[1]} must be under ${ns}/`);
+  });
+}
+
+test("Kyverno restrict-secretstores denies and is deployed", () => {
+  const pol = read("policies/restrict-secretstores.yaml");
+  assert.match(pol, /validationActions: \[Deny\]/);
+  assert.match(pol, /'openbao-reader'/);
+  assert.match(pol, /== object\.metadata\.namespace/);
+  assert.match(pol, /name: deny-eso-generators[\s\S]*apiGroups: \[generators\.external-secrets\.io\][\s\S]*expression: "false"/);
+  assert.match(read("policies/kustomization.yaml"), /- restrict-secretstores\.yaml/);
+});
+
 test("both apps use their own AppProject and restricted Pod Security", () => {
   for (const [name, doc] of [["openbao", bao], ["external-secrets", eso]]) {
     assert.match(doc, new RegExp(`project: ${name}\\n`));

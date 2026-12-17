@@ -1,0 +1,70 @@
+# grafana-admin comes from OpenBao (clusters/local/openbao.yaml), path kv/monitoring/grafana-admin. ESO logs in as
+# ServiceAccount openbao-reader (OpenBao role "monitoring", reads kv/monitoring/* only). Kyverno
+# restrict-secretstores pins the SecretStore settings. alertmanager-email is not here yet: scripts/alert-email.sh
+# still writes that Secret directly.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-reader
+automountServiceAccountToken: false
+---
+# ESO may mint tokens for openbao-reader only (its chart-wide serviceaccounts/token permission is off).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-openbao-reader-token
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [openbao-reader]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-openbao-reader-token
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-openbao-reader-token
+subjects:
+  - kind: ServiceAccount
+    name: external-secrets
+    namespace: external-secrets
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+spec:
+  provider:
+    vault:
+      server: http://openbao.openbao.svc:8200
+      path: kv
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: monitoring
+          serviceAccountRef:
+            name: openbao-reader
+            audiences: [openbao]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-admin
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: grafana-admin
+    # Orphan + Retain: the Secret predates ESO (bootstrap.sh) and must outlive this object. While OpenBao is
+    # sealed or the path is empty, ESO leaves the Secret as it is.
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: monitoring/grafana-admin
