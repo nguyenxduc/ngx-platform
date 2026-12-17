@@ -53,7 +53,8 @@ const KUBECONFIG_OVERRIDE = /\bKUBECONFIG=|--kubeconfig\b/;
 // shortcut: only a literal namespace flag counts; commands are split on ; && || | and newlines, not fully shell-parsed.
 const SANDBOX = /(?:-n|--namespace)[=\s]+sandbox\b/;
 const SUBSHELL = /\$\(|`/;
-const KUBE_TOOL = /\b(kubectl|helm|argocd|terraform)\b/;
+// helm next to a hyphen is a name (helm-charts in a URL), not the tool; kubectl-foo stays a match (kubectl plugin).
+const KUBE_TOOL = /\b(kubectl|argocd|terraform)\b|(?<![\w-])helm(?![\w-])/;
 
 function segmentReason(seg) {
   if (/\bkubectl\b/.test(seg)) {
@@ -64,7 +65,8 @@ function segmentReason(seg) {
     if (/\$[\w{@*'"]|(^|\s)@\w|\s\(/.test(seg.replace(/^\s*\$\w+\s*=\s*/, ""))) return "Do not pass shell variables to kubectl: the hook cannot see their value. Write the arguments out.";
     if (SECRET.test(seg)) return "Do not read secrets: agent-ro has no permission, and this is the early net.";
   }
-  if (KUBE_TOOL.test(seg) && KUBECONFIG_OVERRIDE.test(seg)) return "Do not override the kubeconfig in a command: the agent uses the one already configured.";
+  // Every segment, not only kube tools: any binary (helm-3, k9s, a plugin path) can take --kubeconfig or KUBECONFIG=.
+  if (KUBECONFIG_OVERRIDE.test(seg)) return "Do not override the kubeconfig in a command: the agent uses the one already configured.";
   if (GH_API.test(seg)) {
     // gh api with fields and no -X defaults to POST; with several -X, any writing one counts.
     const write = METHOD_WRITE.test(seg) || (FIELDS.test(seg) && !METHOD_GET.test(seg));
@@ -145,12 +147,18 @@ const RUNS_OUTPUT = new RegExp(
     String.raw`\b(eval|iex|Invoke-Expression|source)\b|<<<|<\(`,
     PIPE_TO + String.raw`((ba|z|da|k|c|tc|fi)?sh|pwsh|powershell|cmd|xargs|ruby|php|lua)(\.exe)?\b`,
     PIPE_TO + String.raw`(node|python3?|perl)(\.exe)?(\s+-)?\s*($|[;&|)])`,
-    String.raw`\s-c\s+(["'][^"']*)?\$`,
     String.raw`(^|[;&|\n(]|\b(do|then|else)\s)\s*["']?\$[\w{](?![\w}]*\s*=[^=])`,
     String.raw`(^|[;&|\n]|\b(do|then|else)\s)\s*\.\s`,
   ].join("|"),
   "i",
 );
+// sh/bash -c "$x": lowercase only, since -C means "change directory" (tar -C, git -C). PowerShell parameters ignore
+// case, so pwsh/powershell -c/-C/-Command "$x" is matched separately.
+// Combined short flags (-xc, -ec) and `-c --` count too. PowerShell: any -c*/-e* prefix (-Command, -EncodedCommand),
+// --/ forms, and $x anywhere after it (trailing arguments join into the script). cmd /c and /k run their argument.
+const SHELL_C = /\s-[a-z]*c\s+(--\s+)?(["'][^"']*)?\$/;
+const PWSH_C = /\b(pwsh|powershell)(\.exe)?\b[^\n;|&]*\s(--?|\/)(c\w*|e\w*)\b[^\n;|&]*\$/i;
+const CMD_C = /\bcmd(\.exe)?\s+\/[ck]\b/i;
 function substitutions(flat) {
   let outer = "";
   const inners = [];
@@ -193,7 +201,7 @@ export function check(command) {
     return "GraphQL query read from a file or $(...): the hook cannot check it. Write the query inline.";
   if (KUBE_TOOL.test(flat)) {
     if (flat.includes("`")) return "Do not use backticks around a kube command: it cannot be parsed. Use NAME=$(...).";
-    if (RUNS_OUTPUT.test(flat)) return "Do not feed command output to eval, iex or a shell next to a kube command: it cannot be checked.";
+    if (RUNS_OUTPUT.test(flat) || SHELL_C.test(flat) || PWSH_C.test(flat) || CMD_C.test(flat)) return "Do not feed command output to eval, iex or a shell next to a kube command: it cannot be checked.";
     if (flat.includes("$(")) {
       const parsed = substitutions(flat);
       if (!parsed) return "Nested or unbalanced $(...) around a kube command: it cannot be parsed.";

@@ -151,6 +151,19 @@ const blocked = [
   "kubectl --context agent-ro @a",
   "kubectl --context agent-ro (Get-Content args.txt)",
   "kubectl --context agent-ro $'\\x64elete' ns shop",
+  // -c "$x" stays refused in every case PowerShell accepts; helm as a word is still the tool
+  "x=$(kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}); pwsh -Command \"$x\"",
+  "x=$(kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}); PowerShell.exe -NoProfile -C \"$x\"",
+  "helm template shop ./chart | bash",
+  // third review: kubeconfig override on any binary, combined -c flags, PowerShell and cmd forms
+  "KUBECONFIG=C:/Users/x/.kube/config helm-3 list -A",
+  "k9s --kubeconfig C:/Users/x/.kube/config",
+  "x=$(kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}); sh -xc \"$x\"",
+  "x=$(kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}); bash -c -- \"$x\"",
+  "$x = kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}; powershell -EncodedCommand $x",
+  "$x = kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}; powershell -C Write-Host $x",
+  "$x = kubectl --context agent-ro -n x get cm c -o jsonpath={.data.cmd}; powershell /Command $x",
+  "kubectl --context agent-ro -n x get cm c -o name; cmd /c %x%",
 ];
 const allowed = [
   "git push -u origin feat/agent-ro-rbac",
@@ -172,6 +185,10 @@ const allowed = [
   "kubectl --context agent-ro get pods -o json | node -e 'console.log(1)'",
   "n=$((1+2)); kubectl --context agent-ro get pods",
   "$p = kubectl --context agent-ro -n shop get pods -o name",
+  // -C = change directory (tar, git); helm-charts is a URL, not the helm tool
+  "D=charts/trivy && curl -sSL https://github.com/aquasecurity/helm-charts/releases/download/x/x.tgz -o $D/c.tgz && tar -xzf $D/c.tgz -C $D && ls $D -d | head -40",
+  "tar -xzf $D/c.tgz -C $D; kubectl --context agent-ro get pods",
+  "git -C $D log -1; kubectl --context agent-ro get pods",
   "kubectl describe deploy api -n shop --context agent-ro",
   "kubectl logs deploy/api --tail=100 --context agent-ro",
   "kubectl rollout status deploy/api --context=agent-ro",
