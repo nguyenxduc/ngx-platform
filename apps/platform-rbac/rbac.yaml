@@ -54,6 +54,12 @@ rules:
   - apiGroups: [cert-manager.io]
     resources: [certificates, certificaterequests, issuers, clusterissuers]
     verbs: [get, list, watch]
+  # Sync status of ExternalSecrets and SecretStores. They only name the OpenBao path and the target Secret;
+  # the values stay unreadable (no secrets rule, and PushSecret is off). Exception: a template or vault headers can
+  # carry a literal value; tests/secrets-manifest.test.mjs forbids both.
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets, secretstores]
+    verbs: [get, list, watch]
   # Read firing alerts/silences through the API server proxy. GET only: no POST, so no creating or expiring
   # silences. Query /api/v2/alerts and /api/v2/silences only: /api/v2/status shows the alert email addresses
   # in plain text, never paste it into issues, PRs or memory. shortcut: a ClusterRole name match applies in every namespace (only monitoring has this service);

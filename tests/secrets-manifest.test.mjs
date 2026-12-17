@@ -48,6 +48,8 @@ for (const [ns, file] of [["shop", "apps/shop/openbao.yaml"], ["monitoring", "ap
     assert.match(doc, new RegExp(`role: ${ns}\\n\\s+serviceAccountRef:\\n\\s+name: openbao-reader\\n`));
     assert.match(doc, /resourceNames: \[openbao-reader\]/);
     assert.doesNotMatch(doc, /kind: ClusterSecretStore/);
+    // agent-ro reads these objects: no literal values in a template or in vault headers.
+    assert.doesNotMatch(doc, /^\s+(template|templateFrom|headers):/m);
     const targets = [...doc.matchAll(/target:\n([\s\S]*?)\n {2}dataFrom:/g)].map((m) => m[1]);
     assert.ok(targets.length > 0, "needs an ExternalSecret");
     for (const t of targets) {

@@ -47,7 +47,8 @@ const GATE_WHY = "Do not edit branch protection/rulesets/visibility: that is the
 // Every agent kubectl must go through context agent-ro (read-only RBAC). No exec, no secret reads, no kubeconfig changes.
 const AGENT_CTX = /--context(?:=|\s+)agent-ro\b/;
 const KUBECTL_EXEC = /\bkubectl\b(?:\s+\S+)*?\s(exec|cp)\b/;
-const SECRET = /\bsecrets?\b/i;
+// The Secret resource as a whole word; a hyphen next to it means a name (external-secrets, monitoring-secrets).
+const SECRET = /(?<![\w-])secrets?(?![\w-])/i;
 const KUBECONFIG_OVERRIDE = /\bKUBECONFIG=|--kubeconfig\b/;
 
 // shortcut: only a literal namespace flag counts; commands are split on ; && || | and newlines, not fully shell-parsed.

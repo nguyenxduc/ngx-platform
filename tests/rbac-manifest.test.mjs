@@ -14,7 +14,8 @@ const app = readFileSync(fileURLToPath(new URL("../clusters/local/platform-rbac.
 test("ClusterRole agent-ro has no wildcard, secret or exec", () => {
   assert.doesNotMatch(rbac, /resources:\s*\["\*"\]/, "must not use resources: [\"*\"]");
   assert.doesNotMatch(rbac, /verbs:\s*\[[^\]]*\*/, "must not use verbs *");
-  assert.doesNotMatch(rbac, /\bsecrets?\b/, "agent-ro must have no permission on secrets");
+  // A hyphen next to it is a name (the external-secrets.io group), not the Secret resource.
+  assert.doesNotMatch(rbac, /(?<![\w-])secrets?(?![\w-])/, "agent-ro must have no permission on secrets");
   assert.doesNotMatch(rbac, /pods\/exec/, "agent-ro must not exec");
   assert.doesNotMatch(rbac, /cluster-admin/, "must not bind cluster-admin");
 });
