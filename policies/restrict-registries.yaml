@@ -22,5 +22,8 @@ spec:
     - expression: >-
         variables.allContainers.all(c,
           c.image.startsWith('ghcr.io/nguyenxduc/electric-ecommerce-') ||
-          c.image.startsWith('pgvector/pgvector:'))
-      message: "Image must be ghcr.io/nguyenxduc/electric-ecommerce-* or pgvector/pgvector:*."
+          c.image.startsWith('pgvector/pgvector:') ||
+          c.image.startsWith('ghcr.io/cloudnative-pg/postgresql:') ||
+          c.image.startsWith('ghcr.io/cloudnative-pg/cloudnative-pg:') ||
+          c.image.startsWith('ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:'))
+      message: "Image must be ghcr.io/nguyenxduc/electric-ecommerce-*, pgvector/pgvector:* or one of the CloudNativePG postgresql, operator and barman sidecar images."

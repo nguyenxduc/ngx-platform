@@ -67,3 +67,21 @@ spec:
   dataFrom:
     - extract:
         key: shop/shop-secrets
+---
+# S3 keys of the shop-db backups (apps/shop/cnpg.yaml), generated once by scripts/openbao-init.sh.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: backup-s3
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: backup-s3
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: shop/backup-s3

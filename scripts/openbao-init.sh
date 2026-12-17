@@ -13,13 +13,14 @@
 # the server config, clusters/local/openbao.yaml)
 # a policy <ns>-read (read kv/data/<ns>/*) and a role <ns> bound to ServiceAccount openbao-reader in <ns>
 # with audience "openbao". ESO's SecretStore in each namespace logs in with that role. Finally it copies the
-# Secrets bootstrap.sh created (SEEDED_SECRETS) into kv/<ns>/<name>, only where that path is still empty.
+# Secrets bootstrap.sh created (SEEDED_SECRETS) into kv/<ns>/<name>, only where that path is still empty, and
+# generates the S3 keys of the shop-db backups once (kv/shop/backup-s3, kv/objstore/s3).
 set -euo pipefail
 
 ADMIN_KUBECONFIG="${ADMIN_KUBECONFIG:-$HOME/.kube/config}"
 ADMIN_CONTEXT="${ADMIN_CONTEXT:-k3d-ngx}"
 INIT_FILE="${OPENBAO_INIT_FILE:-$HOME/.ngx-platform/openbao-init.json}"
-APP_NAMESPACES="shop monitoring"
+APP_NAMESPACES="shop monitoring objstore"
 # <namespace>/<Secret>: synced by an ExternalSecret from kv/<namespace>/<Secret> (apps/shop, apps/monitoring-secrets).
 SEEDED_SECRETS="shop/shop-secrets monitoring/grafana-admin"
 
@@ -83,6 +84,14 @@ done
 # Copy the Secrets that bootstrap.sh created into OpenBao, once per path: -cas=0 only writes a path that does
 # not exist yet, so a value already in OpenBao (the source of truth) is never overwritten. Values travel on
 # stdin as JSON, never as arguments.
+# kv_put_once <path>: write the JSON object on stdin to kv/<path> unless the path exists. Exit 3 if it exists.
+kv_put_once() {
+  { json root_token < "$INIT_FILE"; echo; cat; } | bao_exec "
+read -r BAO_TOKEN; export BAO_TOKEN
+if out=\$(bao kv put -mount=kv -cas=0 $1 - 2>&1); then echo 'kv/$1: written'
+elif printf '%s' \"\$out\" | grep -q 'check-and-set'; then echo 'kv/$1: already in OpenBao, left as is'; exit 3
+else printf '%s\n' \"\$out\" >&2; exit 1; fi"
+}
 secret_data() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s).data||{};const o={};for(const k in d)o[k]=Buffer.from(d[k],"base64").toString();process.stdout.write(JSON.stringify(o))})'; }
 has_data() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let n=0;try{n=Object.keys(JSON.parse(s).data||{}).length}catch{}process.exit(n?0:1)})'; }
 for s in $SEEDED_SECRETS; do
@@ -90,10 +99,25 @@ for s in $SEEDED_SECRETS; do
   # An empty object in OpenBao would make ESO empty the live Secret: copy only a Secret that has keys.
   k -n "$ns" get secret "$name" -o json 2>/dev/null | has_data \
     || { echo "kv/$s: no Secret $s with data in the cluster, nothing to copy"; continue; }
-  { json root_token < "$INIT_FILE"; echo; k -n "$ns" get secret "$name" -o json | secret_data; } | bao_exec "
-read -r BAO_TOKEN; export BAO_TOKEN
-if out=\$(bao kv put -mount=kv -cas=0 $s - 2>&1); then echo 'kv/$s: copied from the cluster Secret'
-elif printf '%s' \"\$out\" | grep -q 'check-and-set'; then echo 'kv/$s: already in OpenBao, left as is'
-else printf '%s\n' \"\$out\" >&2; exit 1; fi"
+  k -n "$ns" get secret "$name" -o json | secret_data | kv_put_once "$s" || [ $? -eq 3 ]
 done
+
+# S3 keys for the shop-db backups: random, generated here once, stored for both sides (the CNPG ObjectStore in
+# shop, the SeaweedFS identity file in objstore). They never leave this pipe except into OpenBao.
+creds="$(node -e '
+const c = require("crypto");
+const id = "cnpg" + c.randomBytes(8).toString("hex"), key = c.randomBytes(30).toString("base64url");
+const identity = { name: "cnpg", credentials: [{ accessKey: id, secretKey: key }], actions: ["Admin", "Read", "List", "Write", "Tagging"].map((a) => a + ":shop-db") };
+process.stdout.write(JSON.stringify({ shop: { ACCESS_KEY_ID: id, ACCESS_SECRET_KEY: key },
+  objstore: { "s3.json": JSON.stringify({ identities: [identity] }) } }));')"
+pick() { node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]]))' "$1"; }
+rc=0; printf '%s' "$creds" | pick shop | kv_put_once shop/backup-s3 || rc=$?
+case $rc in
+  0) printf '%s' "$creds" | pick objstore | kv_put_once objstore/s3 \
+       || { echo "kv/objstore/s3 not written: delete kv/shop/backup-s3 and kv/objstore/s3, then rerun so both get the same keys." >&2; exit 1; } ;;
+  3) { json root_token < "$INIT_FILE"; echo; } | bao_exec 'read -r BAO_TOKEN; export BAO_TOKEN; bao kv metadata get -mount=kv objstore/s3 >/dev/null 2>&1' \
+       || { echo "kv/shop/backup-s3 exists but kv/objstore/s3 does not: delete kv/shop/backup-s3, then rerun." >&2; exit 1; } ;;
+  *) exit 1 ;;
+esac
+unset creds
 echo "OpenBao ready. ESO syncs the Secrets within an hour (README, Secrets: how to change a value or force a sync)."

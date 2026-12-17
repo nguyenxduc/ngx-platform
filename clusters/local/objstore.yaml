@@ -1,0 +1,65 @@
+# In-cluster S3 object storage (SeaweedFS) for the CloudNativePG backups of the shop database. Manifests in
+# apps/objstore. MinIO stopped publishing community images in 2025, so SeaweedFS (Apache-2.0) is used instead.
+# Dedicated AppProject: only these namespaced kinds, only in objstore.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: objstore
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: objstore
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: StatefulSet
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: external-secrets.io
+      kind: SecretStore
+    - group: external-secrets.io
+      kind: ExternalSecret
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: objstore
+  namespace: argocd
+spec:
+  project: objstore
+  source:
+    repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/objstore
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: objstore
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
