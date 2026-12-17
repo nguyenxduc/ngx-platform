@@ -35,6 +35,9 @@ const blocked = [
   "kubectl get secret -A --context agent-ro",
   "kubectl get secrets -n shop --context agent-ro -o yaml",
   "kubectl get Secrets -A --context agent-ro",
+  "kubectl get pods,secrets -A --context agent-ro",
+  "kubectl get secret/shop-secrets -n shop --context agent-ro",
+  "kubectl get secrets -n external-secrets --context agent-ro",
   // chained commands to sneak through
   "kubectl delete -n shop deploy x; kubectl get -n sandbox pods --context agent-ro",
   "kubectl get pods --context agent-ro | kubectl delete -f - -n shop --context agent-ro",
@@ -95,6 +98,10 @@ const allowed = [
   "git push -u origin feat/agent-ro-rbac",
   "git push --force-with-lease origin feat/x",
   "kubectl get pods -A --context agent-ro",
+  // names that contain "secrets" are not the Secret resource
+  "kubectl --context agent-ro -n argocd get applications.argoproj.io external-secrets monitoring-secrets",
+  "kubectl --context agent-ro get externalsecrets.external-secrets.io -A",
+  "kubectl --context agent-ro get secretstores -A",
   "cat .env.example",
   "kubectl describe deploy api -n shop --context agent-ro",
   "kubectl logs deploy/api --tail=100 --context agent-ro",
