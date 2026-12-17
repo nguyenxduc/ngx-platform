@@ -1,4 +1,4 @@
-# promtool test rules for group argocd.apps (apps/argocd-monitoring/monitoring.yaml). tests/alerts.test.mjs
+# promtool test rules for groups argocd.apps and platform.secrets (apps/argocd-monitoring/monitoring.yaml). tests/alerts.test.mjs
 # extracts the PrometheusRule spec into rules.yaml, then runs this file. Time 0 = epoch 0.
 rule_files: [rules.yaml]
 evaluation_interval: 1m
@@ -76,3 +76,53 @@ tests:
           - exp_labels: { severity: warning }
             exp_annotations:
               summary: "Prometheus cannot scrape argocd-metrics:8082 (ArgoCD app alerts are blind)"
+
+  - name: OpenBao restarted and stays sealed -> alert after 5m; Ready again -> clears
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="openbao",pod="openbao-0",condition="true"}'
+        values: '1 0x10 1x5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OpenBaoSealed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: OpenBaoSealed
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "OpenBao is sealed or not Ready: ExternalSecrets cannot refresh. A human runs scripts/openbao-init.sh to unseal it"
+      - eval_time: 13m
+        alertname: OpenBaoSealed
+        exp_alerts: []
+
+  - name: OpenBao pod gone -> alert after 5m (absent keeps the namespace label)
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="shop",pod="api-0",condition="true"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OpenBaoSealed
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: openbao }
+            exp_annotations:
+              summary: "OpenBao is sealed or not Ready: ExternalSecrets cannot refresh. A human runs scripts/openbao-init.sh to unseal it"
+
+  - name: ExternalSecret failing -> alert after 15m for that one only
+    interval: 1m
+    input_series:
+      - series: 'externalsecret_status_condition{namespace="shop",name="shop-secrets",condition="Ready",status="False"}'
+        values: '1x20'
+      - series: 'externalsecret_status_condition{namespace="monitoring",name="grafana-admin",condition="Ready",status="False"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExternalSecretNotReady
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ExternalSecretNotReady
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: shop, name: shop-secrets }
+            exp_annotations:
+              summary: "ExternalSecret shop/shop-secrets not synced from OpenBao for over 15 minutes (sealed OpenBao, missing kv path or store error)"

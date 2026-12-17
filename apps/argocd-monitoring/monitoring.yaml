@@ -52,3 +52,24 @@ spec:
             severity: warning
           annotations:
             summary: "Prometheus cannot scrape argocd-metrics:8082 (ArgoCD app alerts are blind)"
+    # OpenBao seals on every restart and stays sealed until a human unseals it; ExternalSecrets then stop refreshing.
+    - name: platform.secrets
+      rules:
+        - alert: OpenBaoSealed
+          # A sealed OpenBao fails its readiness probe, so not Ready = sealed (or down); absent = pod gone.
+          expr: >-
+            max(kube_pod_status_ready{namespace="openbao", pod=~"openbao-[0-9]+", condition="true"}) < 1
+            or absent(kube_pod_status_ready{namespace="openbao", pod=~"openbao-[0-9]+"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "OpenBao is sealed or not Ready: ExternalSecrets cannot refresh. A human runs scripts/openbao-init.sh to unseal it"
+        - alert: ExternalSecretNotReady
+          # Label set as in the ESO chart's own dashboard. The target Secret keeps its last value meanwhile.
+          expr: max by (namespace, name) (externalsecret_status_condition{condition="Ready", status="False"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} not synced from OpenBao for over 15 minutes (sealed OpenBao, missing kv path or store error)"
