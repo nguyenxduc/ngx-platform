@@ -51,6 +51,11 @@ spec:
               type: loki
               url: http://loki.monitoring.svc.cluster.local:3100
               access: proxy
+            # Traces (clusters/local/tempo.yaml). apps/tempo/networkpolicy.yaml admits Grafana on 3200.
+            - name: Tempo
+              type: tempo
+              url: http://tempo.monitoring.svc.cluster.local:3200
+              access: proxy
         prometheus:
           prometheusSpec:
             retention: 2d

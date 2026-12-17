@@ -1,0 +1,23 @@
+# Alloy's OTLP receiver has no auth: only shop api/worker may send spans (4318). Without this any pod could spoof
+# spans or flood the shared Alloy pod, which also stops log shipping to Loki. Nothing else connects to Alloy: it
+# reads logs through the API server and is not scraped (no ServiceMonitor); kubelet probes are not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alloy-ingress
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: shop }
+          podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+      ports:
+        - port: 4318
+          protocol: TCP

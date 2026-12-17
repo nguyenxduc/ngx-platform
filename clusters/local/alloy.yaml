@@ -6,8 +6,12 @@ metadata:
   namespace: argocd
 spec:
   project: default
-  source:
-    repoURL: https://grafana.github.io/helm-charts
+  sources:
+  # The NetworkPolicy for the OTLP receiver lives in this repo.
+  - repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/alloy
+  - repoURL: https://grafana.github.io/helm-charts
     chart: alloy
     targetRevision: 1.16.0
     helm:
@@ -16,6 +20,12 @@ spec:
           type: deployment
           replicas: 1
         alloy:
+          # OTLP/HTTP receiver for traces (otelcol.receiver.otlp below).
+          extraPorts:
+            - name: otlp-http
+              port: 4318
+              targetPort: 4318
+              protocol: TCP
           resources:
             requests:
               cpu: 20m
@@ -72,6 +82,50 @@ spec:
               loki.write "default" {
                 endpoint {
                   url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+                }
+              }
+
+              // Traces: apps send OTLP/HTTP here (OTEL_EXPORTER_OTLP_ENDPOINT in apps/shop/config.properties).
+              // Captured HTTP headers and URL query strings can hold tokens (e.g. a webhook ?token=): drop headers and
+              // query strings before Tempo stores the span. apps/alloy/networkpolicy.yaml limits who may send.
+              otelcol.receiver.otlp "default" {
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+                output {
+                  traces = [otelcol.processor.transform.scrub.input]
+                }
+              }
+
+              otelcol.processor.transform "scrub" {
+                error_mode = "ignore"
+                trace_statements {
+                  context    = "span"
+                  statements = [
+                    `delete_matching_keys(attributes, "^http\\.(request|response)\\.header\\..*")`,
+                    `delete_key(attributes, "url.query")`,
+                    `replace_pattern(attributes["url.full"], "\\?.*", "")`,
+                    `replace_pattern(attributes["http.url"], "\\?.*", "")`,
+                    `replace_pattern(attributes["http.target"], "\\?.*", "")`,
+                  ]
+                }
+                output {
+                  traces = [otelcol.processor.batch.default.input]
+                }
+              }
+
+              otelcol.processor.batch "default" {
+                output {
+                  traces = [otelcol.exporter.otlp.tempo.input]
+                }
+              }
+
+              otelcol.exporter.otlp "tempo" {
+                client {
+                  endpoint = "tempo.monitoring.svc.cluster.local:4317"
+                  tls {
+                    insecure = true
+                  }
                 }
               }
   destination:

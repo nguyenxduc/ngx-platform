@@ -1,0 +1,102 @@
+# Tempo stores traces: single binary, local disk, 48h retention. Same pattern as Loki (clusters/local/loki.yaml).
+# Apps send OTLP to Alloy (clusters/local/alloy.yaml), which strips auth headers and forwards over gRPC to Tempo:4317.
+# Grafana reads it through the Tempo datasource (clusters/local/monitoring.yaml).
+# The grafana/tempo chart is deprecated (2026-01); this is its successor in grafana-community.
+# Traces are untrusted data (request paths, SQL text): never paste span attributes into issues, PRs or memory.
+# Dedicated AppProject: only the kinds the chart renders today (plus the NetworkPolicy from this repo); a chart bump
+# that adds RBAC or cluster-scoped objects fails to sync instead of being applied silently.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tempo
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://grafana-community.github.io/helm-charts
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: StatefulSet
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+spec:
+  project: tempo
+  sources:
+  # The NetworkPolicy lives in this repo; the chart's own one covers a single port.
+  - repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/tempo
+  - repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    targetRevision: 3.2.2
+    helm:
+      valuesObject:
+        tempo:
+          tag: 3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+          reportingEnabled: false
+          retention: 48h
+          # Receivers stay at the chart default (its port template needs every Jaeger protocol set);
+          # apps/tempo/networkpolicy.yaml lets only Alloy reach them.
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # Tempo writes to /var/tempo (PVC); /tmp is the only other scratch path.
+          extraVolumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        extraVolumes:
+          - name: tmp
+            emptyDir: {}
+        # Tempo never calls the Kubernetes API.
+        serviceAccount:
+          automountServiceAccountToken: false
+        securityContext:
+          runAsUser: 10001
+          runAsGroup: 10001
+          fsGroup: 10001
+          runAsNonRoot: true
+          seccompProfile:
+            type: RuntimeDefault
+        persistence:
+          enabled: true
+          size: 2Gi
+        serviceMonitor:
+          enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

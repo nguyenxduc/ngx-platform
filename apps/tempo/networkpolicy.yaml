@@ -1,0 +1,32 @@
+# Tempo has no auth: only Alloy may push spans (OTLP gRPC 4317), only Grafana (queries) and Prometheus (metrics)
+# may reach the HTTP API on 3200. The chart's other receivers (Jaeger, Zipkin, OTLP HTTP) stay listening but
+# unreachable. Kubelet probes are not affected by NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tempo-ingress
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tempo
+      app.kubernetes.io/instance: tempo
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
+      ports:
+        - port: 4317
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 3200
+          protocol: TCP
