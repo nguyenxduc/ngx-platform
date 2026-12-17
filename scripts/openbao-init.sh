@@ -12,13 +12,16 @@
 # Configures: kv-v2 at kv/, kubernetes auth, and per app namespace (the stdout audit device is declared in
 # the server config, clusters/local/openbao.yaml)
 # a policy <ns>-read (read kv/data/<ns>/*) and a role <ns> bound to ServiceAccount openbao-reader in <ns>
-# with audience "openbao". ESO's SecretStore in each namespace logs in with that role.
+# with audience "openbao". ESO's SecretStore in each namespace logs in with that role. Finally it copies the
+# Secrets bootstrap.sh created (SEEDED_SECRETS) into kv/<ns>/<name>, only where that path is still empty.
 set -euo pipefail
 
 ADMIN_KUBECONFIG="${ADMIN_KUBECONFIG:-$HOME/.kube/config}"
 ADMIN_CONTEXT="${ADMIN_CONTEXT:-k3d-ngx}"
 INIT_FILE="${OPENBAO_INIT_FILE:-$HOME/.ngx-platform/openbao-init.json}"
 APP_NAMESPACES="shop monitoring"
+# <namespace>/<Secret>: synced by an ExternalSecret from kv/<namespace>/<Secret> (apps/shop, apps/monitoring-secrets).
+SEEDED_SECRETS="shop/shop-secrets monitoring/grafana-admin"
 
 for c in kubectl node; do command -v "$c" >/dev/null || { echo "missing command: $c" >&2; exit 1; }; done
 k() { kubectl --kubeconfig "$ADMIN_KUBECONFIG" --context "$ADMIN_CONTEXT" "$@"; }
@@ -62,7 +65,7 @@ fi
 # inside the pod for the run (visible to root on the node, not in any command line).
 # shortcut: the root token is kept in $INIT_FILE and never revoked; in a team, revoke it after setup and
 # use "bao operator generate-root" with the unseal key holders when it is needed again.
-json root_token < "$INIT_FILE" | bao_exec '
+{ json root_token < "$INIT_FILE"; echo; } | bao_exec '
 read -r BAO_TOKEN; export BAO_TOKEN
 bao secrets list -format=json | grep -q "\"kv/\"" || bao secrets enable -path=kv -version=2 kv
 bao auth list -format=json | grep -q "\"kubernetes/\"" || bao auth enable kubernetes
@@ -76,4 +79,21 @@ for ns in '"$APP_NAMESPACES"'; do
   echo "role $ns: reads kv/$ns/* only"
 done
 '
-echo "OpenBao ready. Store secrets with: bao kv put kv/<namespace>/<name> key=value (see README, Secrets)."
+
+# Copy the Secrets that bootstrap.sh created into OpenBao, once per path: -cas=0 only writes a path that does
+# not exist yet, so a value already in OpenBao (the source of truth) is never overwritten. Values travel on
+# stdin as JSON, never as arguments.
+secret_data() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s).data||{};const o={};for(const k in d)o[k]=Buffer.from(d[k],"base64").toString();process.stdout.write(JSON.stringify(o))})'; }
+has_data() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let n=0;try{n=Object.keys(JSON.parse(s).data||{}).length}catch{}process.exit(n?0:1)})'; }
+for s in $SEEDED_SECRETS; do
+  ns="${s%%/*}" name="${s#*/}"
+  # An empty object in OpenBao would make ESO empty the live Secret: copy only a Secret that has keys.
+  k -n "$ns" get secret "$name" -o json 2>/dev/null | has_data \
+    || { echo "kv/$s: no Secret $s with data in the cluster, nothing to copy"; continue; }
+  { json root_token < "$INIT_FILE"; echo; k -n "$ns" get secret "$name" -o json | secret_data; } | bao_exec "
+read -r BAO_TOKEN; export BAO_TOKEN
+if out=\$(bao kv put -mount=kv -cas=0 $s - 2>&1); then echo 'kv/$s: copied from the cluster Secret'
+elif printf '%s' \"\$out\" | grep -q 'check-and-set'; then echo 'kv/$s: already in OpenBao, left as is'
+else printf '%s\n' \"\$out\" >&2; exit 1; fi"
+done
+echo "OpenBao ready. ESO syncs the Secrets within an hour (README, Secrets: how to change a value or force a sync)."

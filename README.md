@@ -82,7 +82,7 @@ flowchart LR
 | Network | Default-deny ingress and egress; explicit allow list; internet egress only for api/worker, excluding private, CGNAT and link-local ranges | [networkpolicy.yaml](apps/shop/networkpolicy.yaml) | [netpol-manifest.test.mjs](tests/netpol-manifest.test.mjs) fails if a workload has no rule |
 | Database | App connects as a DML-only role (`shop_app`): no DDL, no `COPY ... PROGRAM`, 50 connection cap; password sent as a SCRAM verifier | [migrate.sh](apps/shop/migrate.sh) | hook logs in as `shop_app` before the app rolls out; alert `ShopDeployHookFailed` |
 | Transport | Every ingress (shop, Grafana, ArgoCD) is HTTPS-only; certificates from a local CA whose name constraints only allow `*.localhost` | cert-manager + ClusterIssuer `local-ca` ([apps/tls](apps/tls/issuers.yaml)); Traefik `websecure` entrypoint only | [tls-manifest.test.mjs](tests/tls-manifest.test.mjs) fails if an Ingress has no TLS; `kubectl get certificate -A` |
-| Secrets | Generated at bootstrap, never in Git; alert email credentials kept outside the repo | [bootstrap.sh](scripts/bootstrap.sh) | CI job *Secret scan* (gitleaks) |
+| Secrets | Generated at bootstrap, never in Git; OpenBao is the source of truth for `shop-secrets` and `grafana-admin`, synced by External Secrets; each namespace reads only its own OpenBao path; alert email credentials kept outside the repo | [bootstrap.sh](scripts/bootstrap.sh), [openbao-init.sh](scripts/openbao-init.sh), Kyverno [restrict-secretstores](policies/restrict-secretstores.yaml) | CI job *Secret scan* (gitleaks); [secrets-manifest.test.mjs](tests/secrets-manifest.test.mjs) |
 | Change path | PR + 4 required CI checks on `main`, enforced for admins; promotion goes through the same gate | GitHub branch protection | merged PR history; `gh api repos/nguyenxduc/ngx-platform/branches/main/protection` |
 | AI agent | Command guard, read-only RBAC, least-privilege PAT, security review before commit, session identity check | [.claude/](.claude/), see below | [guard.test.mjs](tests/guard.test.mjs), [session-check.test.mjs](tests/session-check.test.mjs) |
 
@@ -261,6 +261,24 @@ and, per app namespace, a read-only policy on `kv/<namespace>/*` bound to the Se
 `openbao-reader` of that namespace. The audit log goes to the pod's stdout (declared in the server
 config), so Loki keeps it. Shortcuts: one key share (no Shamir quorum); the root token is kept, not
 revoked; plain HTTP inside the cluster (NetworkPolicy allows only `external-secrets` and `openbao`).
+
+`shop/shop-secrets` and `monitoring/grafana-admin` are ExternalSecrets that read `kv/shop/shop-secrets` and
+`kv/monitoring/grafana-admin` every hour. The init script copies the Secrets `bootstrap.sh` created into those
+paths, only while a path is still empty, so on an existing cluster nothing changes value. From then on,
+change a value in OpenBao, not in the Secret (ESO overwrites the Secret), for example a Gemini key:
+
+```bash
+{ node -p 'require(process.argv[1]).root_token' ~/.ngx-platform/openbao-init.json
+  read -rsp 'Gemini key: ' v; printf '%s' "$v"; } |
+  kubectl -n openbao exec -i openbao-0 -c openbao -- \
+  sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao kv patch -mount=kv shop/shop-secrets GEMINI_API_KEY=-'
+kubectl -n shop annotate externalsecret shop-secrets force-sync="$(date +%s)" --overwrite
+```
+
+(The token and the key go over stdin, never as arguments; restart api/worker to pick up the key.) While OpenBao is sealed,
+ESO keeps the last Secret, so the apps keep running. A Kyverno policy denies any SecretStore that is not this
+OpenBao, this namespace's `openbao-reader` ServiceAccount and this namespace's role. `alertmanager-email` is still
+written directly by `scripts/alert-email.sh`.
 
 ## Repository layout
 
