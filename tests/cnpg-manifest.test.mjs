@@ -25,6 +25,13 @@ test("backups go to the in-cluster store with keys from the backup-s3 Secret", (
   assert.equal([...db.matchAll(/name: backup-s3\n/g)].length, 2, "both S3 keys come from backup-s3");
 });
 
+test("shop-db and its ObjectStore hold no literal values agent-ro could read", () => {
+  // agent-ro reads these objects (apps/platform-rbac); comments are dropped so explanations do not count.
+  const spec = db.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
+  assert.doesNotMatch(spec, /^\s+(-\s+)?value:/m, "env values come from a Secret, not inline");
+  assert.doesNotMatch(spec, /postInit\w*SQL|connectionParameters|password/i);
+});
+
 test("Kyverno admits only the three CNPG images in shop, not the whole org", () => {
   const pol = read("policies/restrict-registries.yaml");
   for (const img of ["postgresql", "cloudnative-pg", "plugin-barman-cloud-sidecar"]) {
