@@ -13,7 +13,6 @@ const RULES = [
   { re: /\bhelm\b[^\n]*\s(install|upgrade|uninstall|delete|rollback)\b/, why: "Direct helm writes are forbidden. Releases are managed by ArgoCD." },
   { re: /\bterraform\b[^\n]*\s(apply|destroy|import|state\s+(rm|mv|push))\b/, why: "terraform state writes are forbidden. Plan only; a human runs apply." },
   { re: /\bargocd\b[^\n]*\sapp\s+(delete|sync|set|rollback|patch)\b/, why: "argocd write operations are forbidden. Change things through Git, not the CLI." },
-  { re: /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull|alert-email|openbao-init)\.sh\b/i, why: "This script uses the admin kubeconfig; a human runs it, not the agent." },
   // shortcut: checks each command segment on its own, so `cd ~/.ngx-platform && cat x.env` slips through; the real block is the deny
   // Read(~/.ngx-platform/**) in settings.json and the agent-ro RBAC (no Secret reads).
   { re: /\.ngx-platform\b[\s\S]*\.env\b|\.env\b[\s\S]*\.ngx-platform\b/i, why: "The .env files in ~/.ngx-platform hold passwords (DB, SMTP, Grafana): the agent does not read them." },
@@ -60,6 +59,9 @@ function segmentReason(seg) {
   if (/\bkubectl\b/.test(seg)) {
     if (!AGENT_CTX.test(seg)) return "kubectl must use --context agent-ro. The agent uses no other kube context.";
     if (KUBECTL_EXEC.test(seg)) return "kubectl exec/cp is forbidden: the agent does not run commands inside pods.";
+    // A variable, "$@", $'..', PowerShell splatting (@a) or a (...) argument can expand to --kubeconfig, another
+    // context or a write verb. ($( is checked in check(); a leading PowerShell `$x =` assignment is fine.)
+    if (/\$[\w{@*'"]|(^|\s)@\w|\s\(/.test(seg.replace(/^\s*\$\w+\s*=\s*/, ""))) return "Do not pass shell variables to kubectl: the hook cannot see their value. Write the arguments out.";
     if (SECRET.test(seg)) return "Do not read secrets: agent-ro has no permission, and this is the early net.";
   }
   if (KUBE_TOOL.test(seg) && KUBECONFIG_OVERRIDE.test(seg)) return "Do not override the kubeconfig in a command: the agent uses the one already configured.";
@@ -119,16 +121,92 @@ export function strictReason(command) {
   return null;
 }
 
+// Scripts a human runs with the admin kubeconfig. The agent may read, check and stage them (the PR shows the change
+// to the owner), never run them: every segment that names one must be a read-only command, and no pipe, redirect,
+// substitution, PowerShell (...) argument or git exec hook/config may carry their text into a shell. shortcut: a copy
+// made another way (cp, Read + Write), a glob (b*.sh), or repo git config persisted by an earlier command
+// (diff.external, textconv, filters) is not tracked; upgrade with a CODEOWNERS review of scripts/**.
+const ADMIN_SCRIPT = /\b(bootstrap|agent-kubeconfig|pg-restore|pg-backup-pull|alert-email|openbao-init)\.sh\b/i;
+const ADMIN_READ = /^\s*(git\s+(add|diff|log|show|status|ls-files|blame)\s|(cat|head|tail|wc|grep|shellcheck)\s|(bash|sh)\s+-n\s+\S+\s*$)/;
+const ADMIN_EXEC = /(?<!\|)\|(?!\|)|[<>`()]|\$\(|GIT_EXTERNAL_DIFF|GIT_PAGER|GIT_CONFIG|GIT_DIR|GIT_WORK_TREE|\bgit\s+config\b|--ext-diff|--textconv|--output\b/i;
+const ADMIN_WHY = "This script uses the admin kubeconfig; a human runs it, not the agent (reading, bash -n and git add are fine).";
+const SEGMENTS = /;|&&|\|\||\||\n/;
+
+// $(...) next to a kube command is allowed only as a whole NAME=$(...) assignment whose inner command passes check()
+// on its own (flat: no nesting or backticks). Next to a kube command, output fed to eval, a shell (pipe, -c "$x",
+// source, <<<) or run as a command ($x, & $x) is refused, $(...) or not. shortcut: the interpreter list is
+// best-effort, and writing output to a file then running it (> f; bash f) is not tracked; RBAC is the boundary.
+const SUBST = "__SUBST__";
+const KEYWORDS = /^(do|then|else|elif|while|until|if|time|!|\{|\()$/;
+// node/python/perl only run stdin as a program without a script argument (`| node -e '...'` just parses it).
+const PIPE_TO = String.raw`(?<!\|)\|\s*&?\s*(?:\S*[\\/])?(?:env\s+)?`;
+const RUNS_OUTPUT = new RegExp(
+  [
+    String.raw`\b(eval|iex|Invoke-Expression|source)\b|<<<|<\(`,
+    PIPE_TO + String.raw`((ba|z|da|k|c|tc|fi)?sh|pwsh|powershell|cmd|xargs|ruby|php|lua)(\.exe)?\b`,
+    PIPE_TO + String.raw`(node|python3?|perl)(\.exe)?(\s+-)?\s*($|[;&|)])`,
+    String.raw`\s-c\s+(["'][^"']*)?\$`,
+    String.raw`(^|[;&|\n(]|\b(do|then|else)\s)\s*["']?\$[\w{](?![\w}]*\s*=[^=])`,
+    String.raw`(^|[;&|\n]|\b(do|then|else)\s)\s*\.\s`,
+  ].join("|"),
+  "i",
+);
+function substitutions(flat) {
+  let outer = "";
+  const inners = [];
+  for (let i = 0; i < flat.length; ) {
+    if (!flat.startsWith("$(", i)) {
+      outer += flat[i++];
+      continue;
+    }
+    let depth = 1;
+    let j = i + 2;
+    for (; j < flat.length && depth; j++) depth += flat[j] === "(" ? 1 : flat[j] === ")" ? -1 : 0;
+    if (depth) return null;
+    const inner = flat.slice(i + 2, j - 1);
+    if (inner.includes("$(") || inner.includes("`")) return null;
+    inners.push(inner);
+    outer += SUBST;
+    i = j;
+  }
+  return { outer, inners };
+}
+// A segment holding a substitution must be exactly NAME=$(...), optionally after shell keywords (do, then...).
+function assignmentOnly(seg) {
+  if (!seg.includes(SUBST)) return true;
+  const words = seg.trim().split(/\s+/);
+  while (words.length && KEYWORDS.test(words[0])) words.shift();
+  return words.length === 1 && new RegExp(`^\\w+="?${SUBST}"?$`).test(words[0]);
+}
+
 export function check(command) {
   // Join continuation lines (bash `\`, PowerShell backtick) before splitting: otherwise a flag on the next line slips through.
   const flat = command.replace(/[\\`]\r?\n/g, " ");
-  // Shell constructs that cannot be parsed are blocked outright: $(...) and backticks can build a kube command.
-  if (SUBSHELL.test(flat) && KUBE_TOOL.test(flat)) return "Do not use $(...) or backticks around a kube command: it cannot be parsed.";
+  if (ADMIN_SCRIPT.test(flat)) {
+    if (ADMIN_EXEC.test(flat)) return ADMIN_WHY;
+    // Split on every & too: a single & (background) also starts a new command.
+    for (const seg of flat.split(/[;&|\n]/)) if (ADMIN_SCRIPT.test(seg) && !ADMIN_READ.test(seg)) return ADMIN_WHY;
+  }
   // A GraphQL query can span several lines inside a string: check the whole command, not line by line.
   if (GH_API.test(flat) && GATE_MUTATION.test(flat)) return GATE_WHY;
   if (GH_API.test(flat) && (GQL_FROM_FILE.test(flat) || (/\bgraphql\b/i.test(flat) && SUBSHELL.test(flat))))
     return "GraphQL query read from a file or $(...): the hook cannot check it. Write the query inline.";
-  for (const seg of flat.split(/;|&&|\|\||\||\n/)) {
+  if (KUBE_TOOL.test(flat)) {
+    if (flat.includes("`")) return "Do not use backticks around a kube command: it cannot be parsed. Use NAME=$(...).";
+    if (RUNS_OUTPUT.test(flat)) return "Do not feed command output to eval, iex or a shell next to a kube command: it cannot be checked.";
+    if (flat.includes("$(")) {
+      const parsed = substitutions(flat);
+      if (!parsed) return "Nested or unbalanced $(...) around a kube command: it cannot be parsed.";
+      for (const inner of parsed.inners) {
+        const why = check(inner);
+        if (why) return why;
+      }
+      // Split on every & too: a single & (background) also starts a new command.
+      if (!parsed.outer.split(/[;&|\n]/).every(assignmentOnly))
+        return "Next to a kube command, use $(...) only as a whole NAME=$(...) assignment: anything else cannot be checked.";
+    }
+  }
+  for (const seg of flat.split(SEGMENTS)) {
     const why = segmentReason(seg);
     if (why) return why;
   }
