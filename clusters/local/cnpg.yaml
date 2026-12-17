@@ -13,7 +13,7 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: cnpg-system
-    # The operator's Role/RoleBinding in the one namespace it watches.
+    # The operator's Role/RoleBinding in shop, the namespace whose databases it manages.
     - server: https://kubernetes.default.svc
       namespace: shop
   clusterResourceWhitelist:
@@ -64,12 +64,15 @@ spec:
         # Digest-pinned: this image also runs inside the shop-db pod (bootstrap-controller init container).
         image:
           tag: 1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e
-        # Watch shop only: the operator's pods/exec, secrets and RBAC rights become a Role in shop instead of
-        # a ClusterRole over every namespace, and its webhooks only see shop.
+        # Namespaced mode: the operator's pods/exec, secrets and RBAC rights become a Role in shop instead of
+        # a ClusterRole over every namespace, and its webhooks only see the watched namespaces.
+        # cnpg-system too: in namespaced mode 1.31 only builds watches for WATCH_NAMESPACE (pkg/multicache), so
+        # without it the barman-cloud plugin Service is never discovered ("unknown plugin being required").
+        # The operator already holds a Role there (the chart always adds its own namespace); no Cluster runs there.
         config:
           clusterWide: false
           data:
-            WATCH_NAMESPACE: shop
+            WATCH_NAMESPACE: shop,cnpg-system
         resources:
           requests:
             cpu: 20m
