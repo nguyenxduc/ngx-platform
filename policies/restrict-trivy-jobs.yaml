@@ -1,0 +1,25 @@
+# trivy-operator's chart ClusterRole lets it create Jobs in every namespace (no namespaced mode). It only needs
+# trivy-system for its scan jobs. A stolen operator token could otherwise start a Job in argocd or kube-system
+# under a powerful ServiceAccount there. Deny Job creation by that ServiceAccount anywhere else.
+# No background scan: this checks who creates the Job, which only exists at admission time.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-trivy-jobs
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  matchConditions:
+    - name: trivy-operator-service-account
+      expression: "request.userInfo.username == 'system:serviceaccount:trivy-system:trivy-operator'"
+  validations:
+    - expression: "request.namespace == 'trivy-system'"
+      message: "trivy-operator may only create Jobs in trivy-system."

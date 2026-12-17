@@ -1,0 +1,162 @@
+# trivy-operator: keeps scanning running workload images for known CVEs and workload/RBAC config for risky
+# settings, and writes the results as VulnerabilityReport / ConfigAuditReport / RbacAssessmentReport objects
+# next to each workload. Report only: nothing is blocked (Kyverno does admission).
+# - One built-in Trivy server (ClientServer mode) keeps the vulnerability DB, so scan jobs do not each download it.
+# - Off: exposed-secret scanning (its reports would show secret values to anyone who reads them, agent-ro included),
+#   SBOM, infra assessment (node-collector mounts host paths) and compliance reports (built on infra assessment).
+# - accessGlobalSecretsAndServiceAccount off: by default the operator gets create/get/update on Secrets in every
+#   namespace to copy image pull secrets. No workload here uses one (shop images are public).
+# shortcut: the generated ClusterRole still lets the operator create/delete Jobs and read pods/log in any namespace
+# (the chart has no namespaced mode). Kyverno restrict-trivy-jobs denies its Job creation outside trivy-system.
+# The Trivy server has no token; apps/trivy-system/networkpolicy.yaml lets only trivy-system pods reach it.
+# Dedicated AppProject: only the kinds the chart renders today; a chart bump that adds new kinds fails to sync.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: trivy-operator
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://aquasecurity.github.io/helm-charts/
+    - git@github.com:nguyenxduc/ngx-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: trivy-system
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: trivy-operator
+  namespace: argocd
+spec:
+  project: trivy-operator
+  sources:
+  # The NetworkPolicy lives in this repo; the chart renders none.
+  - repoURL: git@github.com:nguyenxduc/ngx-platform.git
+    targetRevision: main
+    path: apps/trivy-system
+  - repoURL: https://aquasecurity.github.io/helm-charts/
+    chart: trivy-operator
+    targetRevision: 0.39.0
+    helm:
+      valuesObject:
+        image:
+          tag: 0.37.0@sha256:4dfe61ed257069e865b695f4bf9b7a03c858507aa14a281358902c7716048a46
+        operator:
+          vulnerabilityScannerEnabled: true
+          configAuditScannerEnabled: true
+          rbacAssessmentScannerEnabled: true
+          exposedSecretScannerEnabled: false
+          sbomGenerationEnabled: false
+          infraAssessmentScannerEnabled: false
+          clusterComplianceEnabled: false
+          accessGlobalSecretsAndServiceAccount: false
+          builtInTrivyServer: true
+          # One scan at a time: a local two-node cluster.
+          scanJobsConcurrentLimit: 1
+        trivyOperator:
+          # Scan pods need runAsNonRoot and a seccomp profile for Pod Security "restricted" in trivy-system.
+          # (The container part, drop ALL / read-only root, is the chart default.)
+          scanJobPodTemplatePodSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+        # The spec objects render from this list even with clusterComplianceEnabled off.
+        compliance:
+          specs: []
+        trivy:
+          image:
+            tag: 0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          severity: HIGH,CRITICAL
+          storageSize: 2Gi
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128M
+            limits:
+              memory: 500M
+          server:
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 1Gi
+            podSecurityContext:
+              runAsUser: 65534
+              runAsNonRoot: true
+              fsGroup: 65534
+              seccompProfile:
+                type: RuntimeDefault
+            securityContext:
+              privileged: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+        podSecurityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          requests:
+            cpu: 20m
+            memory: 96Mi
+          limits:
+            memory: 384Mi
+        serviceMonitor:
+          enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: trivy-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    syncOptions:
+      - CreateNamespace=true
+      # The report CRDs are too large for client-side apply.
+      - ServerSideApply=true
+      # The ServiceMonitor CRD comes from the monitoring app.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

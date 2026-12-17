@@ -1,0 +1,19 @@
+# The built-in Trivy server has no token: only scan jobs in trivy-system may reach it. Any other pod could
+# otherwise write cache entries (hiding CVEs from later reports) or load the server.
+# Egress stays open: the server downloads its vulnerability DB from mirror.gcr.io, scan jobs pull images.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trivy-server-ingress
+  namespace: trivy-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: trivy-server
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 4954
+          protocol: TCP
